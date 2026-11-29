@@ -12,7 +12,9 @@ import {
   type LimitReason,
   type ServiceState,
 } from '../core/limits';
-import { isCloseTabMessage, isTabStateMessage, type OverlayMessage } from '../core/messages';
+import { isAchievementEventMessage, isCloseTabMessage, isTabStateMessage, type OverlayMessage } from '../core/messages';
+import { confirmProtectionDay, recordAchievementEvent, type AchievementStats } from '../core/achievements';
+import { loadAchievements, saveAchievements } from '../adapters/storage';
 import { classifyUrl } from '../core/matching';
 import { builtinLabel, isServiceId } from '../core/services';
 import { translate } from '../core/i18n';
@@ -43,6 +45,14 @@ interface TabInfo {
   overlayShown: boolean;
   /** Действие (close/redirect) уже применено к вкладке для текущей блокировки. */
   actionTaken: boolean;
+  /**
+   * Поколение доставки overlay. Растёт при каждом сбросе блокировки вкладки,
+   * чтобы ответ доставки, отправленной до сброса, не воскрешал per-tab флаги
+   * и не оставлял overlay на уже разблокированной странице.
+   */
+  overlayGeneration: number;
+  /** Поколение, для которого доставка overlay ещё не завершилась; null — доставки нет. */
+  overlayPendingGeneration: number | null;
 }
 
 function newTabInfo(windowId = -1): TabInfo {
@@ -55,7 +65,14 @@ function newTabInfo(windowId = -1): TabInfo {
     docFocused: true,
     overlayShown: false,
     actionTaken: false,
+    overlayGeneration: 0,
+    overlayPendingGeneration: null,
   };
+}
+
+/** Ошибка записи достижений не должна рушить тик или обработчики; фиксируем в консоли SW. */
+function logAchievementsSaveError(error: unknown): void {
+  console.warn('[doomscroll-blocker] Не удалось сохранить достижения:', error);
 }
 
 export default defineBackground(() => {
@@ -64,13 +81,14 @@ export default defineBackground(() => {
   const tabs = new Map<number, TabInfo>();
   let config: ExtensionConfig = getDefaultConfig();
   let tracking: StoredState = {};
+  let achievements: AchievementStats;
+  const reportedTamperTabs = new Set<number>();
   let focusedWindowIds = new Set<number>();
   let lastTickAtMs = Date.now();
   let carryMs = 0;
   let lastSaveAtMs = 0;
   let tickTimer: ReturnType<typeof setInterval> | null = null;
   let initStarted = false;
-
   function tabInfo(tabId: number): TabInfo {
     return tabs.get(tabId) ?? newTabInfo();
   }
@@ -172,6 +190,43 @@ export default defineBackground(() => {
     hideOverlay(tabId);
     info.overlayShown = false;
     info.actionTaken = false;
+    // Доставка прошлой блокировки не нужна: следующая начнётся заново.
+    info.overlayPendingGeneration = null;
+    // Учёт tamper-событий привязан к блокировке: следующая блокировка считается заново.
+    reportedTamperTabs.delete(tabId);
+    // Инвалидируем доставки, начатые до сброса: их ответ придёт уже неактуальным.
+    info.overlayGeneration += 1;
+  }
+
+  /** Доставка overlay для текущего поколения вкладки ещё не завершилась. */
+  function isOverlayPending(info: TabInfo): boolean {
+    return info.overlayPendingGeneration === info.overlayGeneration;
+  }
+
+  /**
+   * Учесть результат доставки overlay. Ответ применяется только если сброс
+   * блокировки не произошёл за время ожидания; устаревший успешный показ
+   * выравнивается скрытием, иначе overlay остался бы на разблокированной
+   * странице, а per-tab флаг overlayShown блокировал бы повторный показ
+   * при возврате в отслеживаемую зону.
+   */
+  function applyOverlayDelivery(
+    tabId: number,
+    info: TabInfo,
+    generation: number,
+    delivered: boolean,
+    markAction = false,
+  ): void {
+    if (generation !== info.overlayGeneration) {
+      // Сброс блокировки уже произошёл: флаг pending принадлежит новой
+      // доставке, поэтому здесь его не трогаем.
+      if (delivered) hideOverlay(tabId);
+      return;
+    }
+    // Своя доставка завершилась: снимаем pending только для её поколения.
+    if (info.overlayPendingGeneration === generation) info.overlayPendingGeneration = null;
+    info.overlayShown = delivered;
+    if (markAction) info.actionTaken = delivered;
   }
 
   /**
@@ -203,12 +258,15 @@ export default defineBackground(() => {
         // URL ведёт обратно в отслеживаемую зону — перенаправление не дало бы
         // выйти (цикл). Безопасный fallback: показать warning. Валидация в
         // options отсекает такой URL заранее, это страховка для сторонних записей.
-        if (!info.overlayShown && !info.actionTaken) {
+        if (!info.overlayShown && !info.actionTaken && !isOverlayPending(info)) {
+          const generation = info.overlayGeneration;
+          // Пока доставка этого поколения не завершилась, повторный тик
+          // не должен запускать вторую отправку в ту же вкладку.
+          info.overlayPendingGeneration = generation;
           void deliverOverlay(tabId, showPayload(target, reason)).then((delivered) => {
             // Считаем действие выполненным только после фактической доставки:
             // при транзиентной ошибке тик повторит показ.
-            info.overlayShown = delivered;
-            info.actionTaken = delivered;
+            applyOverlayDelivery(tabId, info, generation, delivered, true);
           });
         }
       } else {
@@ -220,9 +278,14 @@ export default defineBackground(() => {
     }
 
     // warning: полноэкранный overlay через content script (без дубликатов).
-    if (!info.overlayShown) {
+    // Пока доставка текущего поколения не завершилась, повторный тик не
+    // запускает вторую отправку: иначе overlay приходит дважды, а ответ
+    // предыдущей доставки сбрасывает overlayShown уже после новой отправки.
+    if (!info.overlayShown && !isOverlayPending(info)) {
+      const generation = info.overlayGeneration;
+      info.overlayPendingGeneration = generation;
       void deliverOverlay(tabId, showPayload(target, reason)).then((delivered) => {
-        info.overlayShown = delivered;
+        applyOverlayDelivery(tabId, info, generation, delivered);
       });
     }
   }
@@ -300,6 +363,12 @@ export default defineBackground(() => {
       }
     }
 
+    const enabledCount = allTargetIds().filter((id) => configForTarget(id)?.enabled).length;
+    const nextAchievements = confirmProtectionDay(achievements, enabledCount, allTargetIds().length, now);
+    if (JSON.stringify(nextAchievements.streak) !== JSON.stringify(achievements.streak)) {
+      achievements = nextAchievements;
+      await saveAchievements(achievements).catch(logAchievementsSaveError);
+    }
     let changed = false;
     for (const target of allTargetIds()) {
       const targetConfig = configForTarget(target);
@@ -392,6 +461,7 @@ export default defineBackground(() => {
       if (targetConfig?.enabled) {
         info.overlayShown = false;
         info.actionTaken = false;
+        info.overlayGeneration += 1;
       }
       reclassifyTab(tabId, info.url);
     }
@@ -409,6 +479,19 @@ export default defineBackground(() => {
     await saveState(tracking);
   }
 
+  /**
+   * Загрузка вкладки (status='loading'): переклассифицировать по URL и учесть
+   * blocked-navigation, если загружаемая страница попадает в заблокированную цель.
+   */
+  function onBlockedLoad(tabId: number, url: string, loadedUrl: string): void {
+    reclassifyTab(tabId, url);
+    const target = classifyUrl(loadedUrl, config)?.id;
+    if (target && currentReasonFor(target)) {
+      achievements = recordAchievementEvent(achievements, target, 'blocked-navigation');
+      void saveAchievements(achievements).catch(logAchievementsSaveError);
+    }
+  }
+
   async function init(): Promise<void> {
     if (initStarted) return;
     initStarted = true;
@@ -418,6 +501,7 @@ export default defineBackground(() => {
       ...Object.keys(config.services),
       ...config.customSites.map((site) => site.id),
     ]);
+    achievements = await loadAchievements();
 
     const [allTabs, allWindows] = await Promise.all([
       chrome.tabs.query({}),
@@ -450,6 +534,8 @@ export default defineBackground(() => {
         info.docFocused = true;
         info.overlayShown = false;
         info.actionTaken = false;
+        // Полная загрузка нового DOM: доставки прошлого документа неактуальны.
+        info.overlayGeneration += 1;
       }
       if (changeInfo.url !== undefined) {
         info.url = changeInfo.url;
@@ -457,15 +543,16 @@ export default defineBackground(() => {
         info.url = tab.url;
       }
       tabs.set(tabId, info);
-      if (changeInfo.url !== undefined) {
+      if (changeInfo.status === 'loading' && tab.url) {
+        onBlockedLoad(tabId, changeInfo.url ?? tab.url, tab.url);
+      } else if (changeInfo.url !== undefined) {
         reclassifyTab(tabId, changeInfo.url);
-      } else if (changeInfo.status === 'loading' && tab.url) {
-        reclassifyTab(tabId, tab.url);
       }
     });
 
     chrome.tabs.onRemoved.addListener((tabId) => {
       tabs.delete(tabId);
+      reportedTamperTabs.delete(tabId);
     });
 
     chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
@@ -490,6 +577,15 @@ export default defineBackground(() => {
     });
 
     chrome.runtime.onMessage.addListener((message, sender) => {
+      if (isAchievementEventMessage(message) && sender.tab?.id !== undefined) {
+        const info = tabs.get(sender.tab.id);
+        if (info?.target === message.targetId && info.overlayShown && !reportedTamperTabs.has(sender.tab.id)) {
+          reportedTamperTabs.add(sender.tab.id);
+          achievements = recordAchievementEvent(achievements, message.targetId, 'overlay-tamper');
+          void saveAchievements(achievements).catch(logAchievementsSaveError);
+        }
+        return undefined;
+      }
       if (isTabStateMessage(message) && sender.tab?.id !== undefined) {
         const info = tabInfo(sender.tab.id);
         info.hidden = message.hidden;

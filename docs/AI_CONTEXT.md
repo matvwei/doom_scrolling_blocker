@@ -7,7 +7,7 @@ This file is a practical snapshot for AI agents. Mandatory workflow rules are in
 - Product: Doomscroll Blocker, Manifest V3 for Chrome and Edge.
 - Repository: `https://github.com/matvwei/doom_scrolling_blocker.git`.
 - Main branch: `main`; remote: `origin`.
-- Current application version: **0.7.0**.
+- Current application version: **0.8.0**.
 - Runtime dependencies: React 18 and React DOM 18.
 - Toolchain: WXT 0.21, TypeScript 5.9, Vite through WXT, Vitest 3, React Testing Library, Playwright.
 - No backend. Configuration and usage are local; the only external request is the public GitHub latest-release check from the popup.
@@ -28,6 +28,8 @@ This file is a practical snapshot for AI agents. Mandatory workflow rules are in
 - `dsb:config`: `ExtensionConfig` version 2, including `language`, `youtubeScope`, three built-in services, and `customSites`.
 - `dsb:state`: `Record<targetId, ServiceState>`; target IDs are `youtube`, `instagram`, `tiktok`, or generated custom-site IDs.
 - `dsb:pendingConfig`: interrupted settings draft. It is freshness-sensitive and must never overwrite a newer config.
+- `dsb:achievements`: local achievement stats (`Achievements`), stored separately from config and state: `sites: Record<targetId, {blockedNavigations, overlayTampering}>` (max 200 entries), today's counters, and `streak: {current, best, lastConfirmedDay}`. Damaged values are normalized to safe counters.
+- `dsb:popupNavigation`: last selected popup section (`time`/`achievements`/`pet`), kept across popup closes.
 
 `adapters/storage.ts` serializes writes/removals through a shared queue. `normalizeConfig` supplies localized defaults and clamps damaged values. Pending drafts are deliberately **not** repaired with defaults: invalid drafts are discarded.
 
@@ -40,6 +42,7 @@ This file is a practical snapshot for AI agents. Mandatory workflow rules are in
 | `core/matching.ts` | URL classification and custom-before-built-in priority |
 | `core/customSites.ts` | Custom URL parser/normalizer and Chrome match patterns |
 | `core/limits.ts` | Pure counter state machine, rehydration, remaining time, reason labels |
+| `core/achievements.ts` | Local achievement stats model: normalization, day rollover, streaks, milestones, `recordAchievementEvent` |
 | `core/services.ts` | Built-in registry and localized YouTube scope label |
 | `core/messages.ts` | Content/background message contracts, overlay language |
 | `core/warningSound.ts` | Short Web Audio warning with safe cleanup |
@@ -49,6 +52,7 @@ This file is a practical snapshot for AI agents. Mandatory workflow rules are in
 | `adapters/permissions.ts` | Optional host permission requests/checks/cleanup |
 | `adapters/scripting.ts` | Dynamic custom content scripts and already-open tabs |
 | `adapters/updates.ts` | Manifest version and `runtime.requestUpdateCheck()` |
+| `components/AchievementsView.tsx` | Popup achievements screen: Today / All time / By site views, streaks, milestones |
 | `components/SettingsApp.tsx` | Shared settings, validation, permissions, language switching |
 | `components/LanguageSwitcher.tsx` | Shared RU/EN selector |
 | `hooks/useExtensionData.ts` | Reactive config/state and config save |
@@ -78,10 +82,10 @@ This file is a practical snapshot for AI agents. Mandatory workflow rules are in
 
 ## Test snapshot
 
-At version 0.6.0 the verified baseline is:
+At version 0.8.0 the verified baseline is:
 
-- **181 unit/component tests** across 12 test files.
-- **126 E2E assertions** across 25 scenarios.
+- **197 unit/component tests** across 14 test files.
+- **131 E2E assertions** across 25 scenarios.
 - TypeScript, Chrome production build, and Edge production build.
 - `.github/workflows/ci.yml` runs `npm ci`, installs Playwright Chromium with Linux dependencies on the ephemeral GitHub Actions runner, then runs headed browser E2E via Xvfb alongside unit tests, type-check, Chrome/Edge builds, and E2E. Chromium is test-only and never enters extension output; this repository has no Docker build/test configuration.
 

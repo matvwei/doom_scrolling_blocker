@@ -9,6 +9,7 @@ import {
   type ServiceState,
 } from '../core/limits';
 import { SERVICE_IDS } from '../core/services';
+import { ACHIEVEMENTS_KEY, emptyAchievements, normalizeAchievements, type AchievementStats } from '../core/achievements';
 
 export const CONFIG_KEY = 'dsb:config';
 export const STATE_KEY = 'dsb:state';
@@ -164,4 +165,15 @@ export function emptyState(
 
 export async function saveState(state: StoredState): Promise<boolean> {
   return enqueueSet({ [STATE_KEY]: state });
+}
+
+/** Local-only user-visible event statistics; malformed and legacy values receive safe defaults. */
+export async function loadAchievements(now: Date | number = new Date()): Promise<AchievementStats> {
+  const storage = getStorageArea();
+  if (!storage) return emptyAchievements(now);
+  try { const raw = await storage.get(ACHIEVEMENTS_KEY); return normalizeAchievements(raw[ACHIEVEMENTS_KEY], now); }
+  catch { return emptyAchievements(now); }
+}
+export async function saveAchievements(stats: unknown): Promise<boolean> {
+  return enqueueSet({ [ACHIEVEMENTS_KEY]: normalizeAchievements(stats) });
 }

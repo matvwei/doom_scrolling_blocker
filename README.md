@@ -83,7 +83,7 @@ Edge:
 3. Download the Edge ZIP from the GitHub Release and extract it.
 4. Click **Load unpacked** and select the extracted `edge-mv3` folder (the folder containing `manifest.json`).
 
-After installation, configure services directly from the popup. **Settings** switches the popup to its built-in settings view without opening another tab. It includes limits, actions, redirect URLs, messages, YouTube scope, interface language, and custom sites. The full `options.html` page remains available as a fallback through **Extensions → Doomscroll Blocker → Details → Extension options**.
+The popup has three main sections: **Time** (the existing limits dashboard), **Achievements** (a local statistics screen with Today, All time, and By site views; blocked navigations, overlay bypass attempts, and day streaks), and **Pet** (a placeholder with reserved space for a future kitten image and the message “We are already purring”). The bottom navigation shows all three sections in that order and indicates that the other buttons are available. The last selected section is saved locally and remains selected after the popup closes. **Settings** is available from every section; Back returns to the section you came from, without opening another tab. It includes limits, actions, redirect URLs, messages, YouTube scope, interface language, and custom sites. The full `options.html` page remains available as a fallback through **Extensions → Doomscroll Blocker → Details → Extension options**.
 
 ## Contributing and safe releases
 
@@ -92,7 +92,7 @@ The normal path to `main` is: run local checks → open a pull request → wait 
 ## Tests
 
 ```bash
-npm test             # Unit tests: Vitest + React Testing Library (181 tests)
+npm test             # Unit tests: Vitest + React Testing Library (197 tests)
 npm run compile      # Type checking without emitting files (tsc --noEmit)
 npm run build        # Production build must pass
 npm run build:edge   # Edge build

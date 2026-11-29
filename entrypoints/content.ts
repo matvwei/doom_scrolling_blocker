@@ -116,6 +116,7 @@ export class DoomscrollOverlay {
   private payload: OverlayMessage | null = null;
   private tamperObserver: MutationObserver | null = null;
   private restoring = false;
+  private tamperReported = false;
 
   private ensureHost(): HTMLDivElement {
     if (this.host && this.host.isConnected) return this.host;
@@ -140,6 +141,10 @@ export class DoomscrollOverlay {
         );
       });
       if (tampered && this.tamperObserver === observer && this.host === host) {
+        if (!this.tamperReported && this.payload?.targetId) {
+          this.tamperReported = true;
+          void chrome.runtime.sendMessage({ type: 'dsb:achievement-event', event: 'overlay-tamper', targetId: this.payload.targetId });
+        }
         this.restoreAfterTamper();
       }
     });
@@ -169,6 +174,7 @@ export class DoomscrollOverlay {
   }
 
   show(payload: OverlayMessage): void {
+    if (this.payload?.targetId !== payload.targetId || !this.host?.isConnected) this.tamperReported = false;
     this.payload = payload;
     this.tamperObserver?.disconnect();
     const wasVisible = this.host?.isConnected === true;

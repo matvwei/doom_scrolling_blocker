@@ -8,6 +8,13 @@ export interface TabStateMessage {
   hasFocus: boolean;
 }
 
+/** Content script → background: пользователь пытался снять защитный overlay. */
+export interface AchievementEventMessage {
+  type: 'dsb:achievement-event';
+  event: 'overlay-tamper';
+  targetId: string;
+}
+
 /** Content script → background: закрыть текущую вкладку (кнопка overlay). */
 export interface CloseTabMessage {
   type: 'dsb:close-tab';
@@ -32,7 +39,7 @@ export interface OverlayMessage {
   redirectUrl?: string | null;
 }
 
-export type BackgroundMessage = TabStateMessage | CloseTabMessage | PingMessage;
+export type BackgroundMessage = TabStateMessage | CloseTabMessage | PingMessage | AchievementEventMessage;
 export type ContentMessage = OverlayMessage;
 
 export function isTabStateMessage(msg: unknown): msg is TabStateMessage {
@@ -47,4 +54,11 @@ export function isCloseTabMessage(msg: unknown): msg is CloseTabMessage {
   return (
     typeof msg === 'object' && msg !== null && (msg as { type?: unknown }).type === 'dsb:close-tab'
   );
+}
+
+export function isAchievementEventMessage(msg: unknown): msg is AchievementEventMessage {
+  if (!msg || typeof msg !== 'object') return false;
+  const value = msg as Record<string, unknown>;
+  return value.type === 'dsb:achievement-event' && value.event === 'overlay-tamper'
+    && typeof value.targetId === 'string' && /^[\w-]{1,100}$/.test(value.targetId);
 }
