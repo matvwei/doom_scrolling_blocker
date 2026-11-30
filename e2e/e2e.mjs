@@ -145,7 +145,9 @@ async function waitForBackgroundWorker(context, timeoutMs = 20000) {
     for (const candidate of context.serviceWorkers()) {
       if (!candidate.url().includes('background')) continue;
       const alive = await candidate.evaluate(() => true).then(() => true).catch(() => false);
-      if (alive) return candidate;
+      if (alive) {
+        return candidate;
+      }
     }
     await context.waitForEvent('serviceworker', { timeout: 1000 }).catch(() => {});
   }
@@ -195,7 +197,7 @@ async function openExtensionContext(userDataDir) {
         return { context, worker };
       } catch (error) {
         errors.push(`${label} (headless=${headless}): ${String(error).split('\n')[0]}`);
-        await context?.close().catch(() => {});
+        await context?.close().catch((closeError) => console.warn('[e2e] close failed attempt failed:', closeError));
       }
     }
   }
@@ -227,14 +229,22 @@ async function main() {
         ([key, value]) => chrome.storage.local.set({ [key]: value }).then(() => true),
         [STATE_KEY, state],
       );
+    /** Причины ошибок чтения хранилища; попадают в дамп при расхождении подготовки. */
+    const readErrors = [];
     const readStoredState = () =>
       worker
         .evaluate(([key]) => chrome.storage.local.get(key).then((d) => d[key]), [STATE_KEY])
-        .catch(() => null);
+        .catch((error) => {
+          readErrors.push(`state: ${String(error)}`);
+          return null;
+        });
     const readStoredConfig = () =>
       worker
         .evaluate(([key]) => chrome.storage.local.get(key).then((d) => d[key]), [CONFIG_KEY])
-        .catch(() => null);
+        .catch((error) => {
+          readErrors.push(`config: ${String(error)}`);
+          return null;
+        });
     const readCustomScripts = () =>
       worker
         .evaluate(() => chrome.scripting.getRegisteredContentScripts())
@@ -267,13 +277,45 @@ async function main() {
 
     /** Пишет конфиг/состояние и перезапускает браузер с тем же профилем —
      * как реальный перезапуск браузера. chrome.runtime.reload() нельзя:
-     * расширение, загруженное через --load-extension, после него не возвращается. */
+     * расширение, загруженное через --load-extension, после него не возвращается.
+     * Подготовка проверяет применённое состояние: умирающий старый воркер может
+     * записать нули до закрытия контекста. При расхождении пишем заново и
+     * переоткрываем, не более 2 повторов, затем падаем с дампом. */
     async function primeAndReload(config, state) {
-      await writeConfig(config);
-      await writeState(state);
-      await context.close().catch(() => {});
-      ({ context, worker } = await openExtensionContext(userDataDir));
-      worker = await waitForBackgroundWorker(context);
+      const maxRetries = 2;
+      let lastRead = null;
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        await writeConfig(config);
+        await writeState(state);
+        await context.close().catch((error) => console.warn('[e2e] close before reopen failed:', error));
+        ({ context, worker } = await openExtensionContext(userDataDir));
+        worker = await waitForBackgroundWorker(context);
+        const storedConfig = await readStoredConfig();
+        const storedState = await readStoredState();
+        lastRead = { storedConfig, storedState };
+        // chrome.storage не гарантирует порядок ключей — сравниваем с сортировкой.
+        const canonical = (value) =>
+          JSON.stringify(value, (_key, item) =>
+            item && typeof item === 'object' && !Array.isArray(item)
+              ? Object.fromEntries(Object.keys(item).sort().map((k) => [k, item[k]]))
+              : item);
+        const configOk = canonical(storedConfig) === canonical(config);
+        const fieldOk = (id, key, expected) =>
+          expected[key] === undefined || storedState?.[id]?.[key] === expected[key];
+        const stateOk = Object.entries(state).every(([id, expected]) =>
+          Object.entries(expected).every(([key, value]) =>
+            value === undefined || storedState?.[id]?.[key] === value));
+        if (configOk && stateOk) {
+          if (attempt > 0) {
+            console.log(`Подготовка проверена (попытка ${attempt + 1}): sessionSeconds.youtube=${storedState?.youtube?.sessionSeconds ?? 'нет'}`);
+          }
+          break;
+        }
+        if (attempt === maxRetries) {
+          throw new Error(`primeAndReload: состояние не применилось после ${maxRetries + 1} попыток. ожидалось: ${JSON.stringify({ config, state })} прочитано: ${JSON.stringify(lastRead)} ошибки чтения: ${JSON.stringify(readErrors)}`);
+        }
+        console.log(`primeAndReload: расхождение, повтор ${attempt + 1}`);
+      }
       // Якорная вкладка нового контекста: браузер не должен закрываться,
       // когда сценарий автоматически закрывает последнюю content-вкладку.
       await context.newPage();
@@ -402,15 +444,15 @@ async function main() {
       'https://api.github.com/repos/matvwei/doom_scrolling_blocker/releases/latest',
       (route) => route.fulfill({
         contentType: 'application/json',
-        body: JSON.stringify({ tag_name: 'v0.7.1' }),
+        body: JSON.stringify({ tag_name: 'v0.8.1' }),
       }),
     );
     await popupPage.goto(`chrome-extension://${extensionId}/popup.html`);
-    await popupPage.getByText('Доступна версия 0.7.1').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
-    check('popup показывает текущую версию из manifest', await popupPage.getByText('v0.7.0').isVisible());
+    await popupPage.getByText('Доступна версия 0.8.1').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+    check('popup показывает текущую версию из manifest', await popupPage.getByText('v0.8.0').isVisible());
     check(
       'popup показывает доступную версию GitHub',
-      await popupPage.getByText('Доступна версия 0.7.1').isVisible(),
+      await popupPage.getByText('Доступна версия 0.8.1').isVisible(),
     );
     check(
       'кнопка обновления ведёт к последнему релизу GitHub',
@@ -429,6 +471,37 @@ async function main() {
       popupPage,
     );
 
+    // Раздел «Достижения»: рабочий экран статистики, а не placeholder.
+    await popupPage.getByRole('button', { name: 'Достижения' }).click();
+    await popupPage
+      .getByRole('heading', { name: 'Достижения' })
+      .waitFor({ state: 'visible', timeout: 5000 })
+      .catch(() => {});
+    check(
+      'popup открывает раздел «Достижения» с заголовком',
+      (await popupPage.getByRole('heading', { name: 'Достижения' }).count()) === 1,
+    );
+    check(
+      'достижения показывают вкладки «Сегодня», «Все время», «По сайтам»',
+      (await popupPage.getByRole('button', { name: 'Сегодня' }).count()) === 1 &&
+        (await popupPage.getByRole('button', { name: 'Все время' }).count()) === 1 &&
+        (await popupPage.getByRole('button', { name: 'По сайтам' }).count()) === 1,
+    );
+    check(
+      'достижения не показывают старый placeholder-текст',
+      (await popupPage.getByText('Здесь появится раздел достижений.').count()) === 0,
+    );
+    await checkGeometry(check, 'popup достижения: геометрия без overflow', popupPage);
+    await popupPage.getByRole('button', { name: 'Время', exact: true }).click();
+    await popupPage
+      .getByText('TikTok')
+      .waitFor({ state: 'visible', timeout: 5000 })
+      .catch(() => {});
+    check(
+      'возврат из достижений на экран «Время»',
+      await popupPage.getByText('TikTok').isVisible(),
+    );
+
     await popupPage.getByLabel('Язык интерфейса').selectOption('en');
     await popupPage.getByRole('button', { name: 'Settings' }).waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
     check(
@@ -437,7 +510,7 @@ async function main() {
     );
     check(
       'английский popup показывает обновление на выбранном языке',
-      await popupPage.getByText('Version 0.7.1 is available').isVisible(),
+      await popupPage.getByText('Version 0.8.1 is available').isVisible(),
     );
     check('выбранный язык сохраняется', (await readStoredConfig())?.language === 'en');
     await checkGeometry(check, 'popup dashboard EN: геометрия без overflow', popupPage);
@@ -798,23 +871,26 @@ async function main() {
     const allYoutubeConfig = baseConfig();
     allYoutubeConfig.youtubeScope = 'all';
     await primeAndReload(allYoutubeConfig, primedYoutubeState());
+    console.log(`Сценарий 17: фактический sessionSeconds.youtube после подготовки = ${(await readStoredState())?.youtube?.sessionSeconds ?? 'нет'}`);
     const watchBlocked = await openFakePage('https://www.youtube.com/watch?v=full-yt');
-    await watchBlocked.locator('#dsb-overlay-host').waitFor({ state: 'attached', timeout: 15000 }).catch(() => {});
-    check('overlay на обычном видео при области «весь YouTube»', (await watchBlocked.locator('#dsb-overlay-host').count()) === 1);
+    const watchOverlay = watchBlocked.locator('#dsb-overlay-host');
+    const watchShown = await watchOverlay.waitFor({ state: 'attached', timeout: 15000 }).then(() => true, () => false);
+    check('overlay появился на обычном видео при области «весь YouTube» (таймаут 15 с)', watchShown);
+    check('overlay на обычном видео: ровно один хост', (await watchOverlay.count()) === 1);
     const watchText = await overlayTextOf(watchBlocked);
-    check('overlay подписан как весь YouTube', watchText.includes('YouTube'));
+    check(`overlay подписан как весь YouTube (текст: "${watchText.slice(0, 80)}")`, watchText.includes('YouTube'));
     // Смена области «на лету»: та же вкладка /watch перестаёт отслеживаться.
     await writeConfig(baseConfig());
-    await watchBlocked.locator('#dsb-overlay-host').waitFor({ state: 'detached', timeout: 10000 }).catch(() => {});
-    check('overlay скрыт после смены области на «только Shorts»', (await watchBlocked.locator('#dsb-overlay-host').count()) === 0);
+    const watchHidden = await watchOverlay.waitFor({ state: 'detached', timeout: 10000 }).then(() => true, () => false);
+    check('overlay скрыт после смены области на «только Shorts» (таймаут 10 с)', watchHidden);
     check(
       'страница /watch снова доступна',
       await watchBlocked.getByRole('heading', { name: 'fake video page' }).isVisible(),
     );
     // И обратно: shorts-зона продолжает блокировать.
     await watchBlocked.evaluate(() => history.pushState({}, '', '/shorts/full-yt'));
-    await watchBlocked.locator('#dsb-overlay-host').waitFor({ state: 'attached', timeout: 15000 }).catch(() => {});
-    check('SPA-вход на /shorts снова блокирует ту же вкладку', (await watchBlocked.locator('#dsb-overlay-host').count()) === 1);
+    const spaShown = await watchOverlay.waitFor({ state: 'attached', timeout: 15000 }).then(() => true, () => false);
+    check('SPA-вход на /shorts снова блокирует ту же вкладку (таймаут 15 с)', spaShown);
     await watchBlocked.close().catch(() => {});
 
     console.log('\nСценарий 18: custom-сайт через UI options — add, permission path, warning с лимитом 0');
@@ -958,12 +1034,17 @@ async function main() {
       ([key, value]) => chrome.storage.local.set({ [key]: value }).then(() => true),
       [PENDING_CONFIG_KEY, staleDraft],
     );
+    // null здесь легитимен: «черновика нет». Ошибку чтения тоже отдаём как null,
+    // но печатаем причину — иначе провал проверки черновика нечем объяснить.
     const readPending = () =>
       worker
         .evaluate(([key]) => chrome.storage.local.get(key).then((d) => d[key] ?? null), [
           PENDING_CONFIG_KEY,
         ])
-        .catch(() => null);
+        .catch((error) => {
+          console.warn('[e2e] readPending failed:', error);
+          return null;
+        });
 
     const popup21 = await context.newPage();
     await popup21.setViewportSize({ width: 400, height: 600 });

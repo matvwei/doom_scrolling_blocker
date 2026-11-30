@@ -5,3 +5,6 @@ node_modules/
 *.zip
 *.log
 .DS_Store
+
+# Локальные данные агента (секреты, память)
+.a0proj/

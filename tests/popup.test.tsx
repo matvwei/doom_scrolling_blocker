@@ -10,6 +10,7 @@ import { localDayKey } from '../core/time';
 import { installFakeChrome } from './fakeChrome';
 
 afterEach(() => {
+  localStorage.removeItem('dsb:popupNavigation');
   vi.unstubAllGlobals();
 });
 
@@ -173,6 +174,41 @@ describe('Popup', () => {
     expect(siteCard.getByText('05:00')).toBeInTheDocument();
   });
 
+  it('показывает три основных раздела, placeholder питомца и локализованный текст', async () => {
+    installFakeChrome();
+    const user = userEvent.setup();
+    render(<PopupApp />);
+    expect(await screen.findByRole('button', { name: 'Время' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Достижения' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Питомец' }));
+    expect(await screen.findByText('Мы уже мурчим')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Настройки' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Время' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('сохраняет основной экран локально между открытиями popup', async () => {
+    installFakeChrome();
+    const user = userEvent.setup();
+    const first = render(<PopupApp />);
+    await user.click(await screen.findByRole('button', { name: 'Достижения' }));
+    expect(await screen.findByRole('button', { name: 'Сегодня' })).toHaveAttribute('aria-pressed', 'true');
+    first.unmount();
+    render(<PopupApp />);
+    expect(await screen.findByRole('button', { name: 'Сегодня' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Достижения' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('возвращает из настроек в ранее выбранный основной экран', async () => {
+    installFakeChrome();
+    const user = userEvent.setup();
+    render(<PopupApp />);
+    await user.click(await screen.findByRole('button', { name: 'Питомец' }));
+    await user.click(screen.getByRole('button', { name: 'Настройки' }));
+    expect(await screen.findByRole('heading', { name: 'Настройки' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Назад/ }));
+    expect(await screen.findByText('Мы уже мурчим')).toBeInTheDocument();
+  });
+
   it('кнопка «Настройки» открывает настройки внутри popup, не открывая страницу', async () => {
     const fake = installFakeChrome();
     const user = userEvent.setup();
@@ -305,7 +341,7 @@ describe('Popup', () => {
 
     render(<PopupApp />);
 
-    expect(await screen.findByText('v0.5.0')).toBeInTheDocument();
+    expect(await screen.findByText('v0.8.0')).toBeInTheDocument();
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(screen.queryByRole('link', { name: 'Обновить дополнение' })).not.toBeInTheDocument();
   });
@@ -320,7 +356,7 @@ describe('Popup', () => {
 
     render(<PopupApp />);
 
-    expect(await screen.findByText('v0.5.0')).toBeInTheDocument();
+    expect(await screen.findByText('v0.8.0')).toBeInTheDocument();
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(screen.queryByRole('link', { name: 'Обновить дополнение' })).not.toBeInTheDocument();
     expect(fake.requestUpdateCheck).toHaveBeenCalled();
@@ -332,12 +368,12 @@ describe('Popup', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ tag_name: 'v0.5.1' }),
+      json: async () => ({ tag_name: 'v0.8.1' }),
     })));
 
     render(<PopupApp />);
 
-    expect(await screen.findByText('Доступна версия 0.5.1')).toBeInTheDocument();
+    expect(await screen.findByText('Доступна версия 0.8.1')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Обновить дополнение' })).toHaveAttribute(
       'href',
       'https://github.com/matvwei/doom_scrolling_blocker/releases/latest',
@@ -350,7 +386,7 @@ describe('Popup', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ tag_name: 'v0.5.1' }),
+      json: async () => ({ tag_name: 'v0.8.1' }),
     })));
 
     render(<PopupApp />);

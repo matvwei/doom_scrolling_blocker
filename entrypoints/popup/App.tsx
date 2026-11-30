@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ExtensionConfig } from '../../core/config';
 import { emptyServiceState, remainingTime, type ServiceState } from '../../core/limits';
 import { builtinLabel, SERVICE_IDS } from '../../core/services';
@@ -9,6 +9,25 @@ import { useExtensionData } from '../../hooks/useExtensionData';
 import { useUpdates } from '../../hooks/useUpdates';
 import SettingsApp from '../../components/SettingsApp';
 import LanguageSwitcher from '../../components/LanguageSwitcher';
+import AchievementsView, { ACHIEVEMENT_SECTIONS, type AchievementSection } from '../../components/AchievementsView';
+import { ACHIEVEMENTS_KEY, type AchievementStats } from '../../core/achievements';
+import { loadAchievements } from '../../adapters/storage';
+
+const POPUP_NAV_KEY = 'dsb:popupNavigation';
+type MainScreen = 'time' | 'achievements' | 'pet';
+
+function readNavigation(): { screen: MainScreen; achievementSection: string | null } {
+  try {
+    const raw = localStorage.getItem(POPUP_NAV_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { screen?: MainScreen; achievementSection?: string | null };
+      if (parsed.screen === 'time' || parsed.screen === 'achievements' || parsed.screen === 'pet') {
+        return { screen: parsed.screen, achievementSection: parsed.achievementSection ?? null };
+      }
+    }
+  } catch { /* ignore unavailable or malformed local state */ }
+  return { screen: 'time', achievementSection: null };
+}
 
 function toggleService(config: ExtensionConfig, serviceId: (typeof SERVICE_IDS)[number]): ExtensionConfig {
   return {
@@ -39,9 +58,38 @@ function targetStats(
 export default function App() {
   const { config, state, saveConfig } = useExtensionData();
   const updates = useUpdates();
-  // Настройки открываются внутри popup (view), без отдельной страницы/вкладки.
-  // Полная страница options остаётся fallback через chrome://extensions.
-  const [view, setView] = useState<'dashboard' | 'settings'>('dashboard');
+  // Состояние навигации отделено от конфигурации и переживает закрытие popup.
+  const [initialNavigation] = useState(readNavigation);
+  const [screen, setScreen] = useState<MainScreen>(initialNavigation.screen);
+  const [achievementSection, setAchievementSection] = useState<AchievementSection>(
+    (ACHIEVEMENT_SECTIONS as readonly string[]).includes(initialNavigation.achievementSection ?? '')
+      ? (initialNavigation.achievementSection as AchievementSection)
+      : 'today',
+  );
+  const [achievements, setAchievements] = useState<AchievementStats | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      void loadAchievements().then((next) => {
+        if (!cancelled) setAchievements(next);
+      });
+    };
+    load();
+    const onChanged = (changes: Record<string, unknown>, area: string) => {
+      if (area === 'local' && changes[ACHIEVEMENTS_KEY]) load();
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    return () => {
+      cancelled = true;
+      chrome.storage.onChanged.removeListener(onChanged);
+    };
+  }, []);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [returnScreen, setReturnScreen] = useState<MainScreen>('time');
+  useEffect(() => {
+    try { localStorage.setItem(POPUP_NAV_KEY, JSON.stringify({ screen, achievementSection })); }
+    catch { /* navigation remains usable when storage is unavailable */ }
+  }, [screen, achievementSection]);
   const language = config?.language ?? 'ru';
   const t = (key: MessageKey, params: Record<string, string | number> = {}) =>
     translate(language, key, params);
@@ -50,11 +98,11 @@ export default function App() {
     return <div className="popup-loading">{t('loading')}</div>;
   }
 
-  if (view === 'settings') {
+  if (settingsOpen) {
     return (
       <div className="popup">
         <div className="popup__panel">
-          <SettingsApp compact onBack={() => setView('dashboard')} />
+          <SettingsApp compact onBack={() => { setScreen(returnScreen); setSettingsOpen(false); }} />
         </div>
       </div>
     );
@@ -70,7 +118,7 @@ export default function App() {
         <button
           type="button"
           className="popup__settings"
-          onClick={() => setView('settings')}
+          onClick={() => { setReturnScreen(screen); setSettingsOpen(true); }}
         >
           {t('settings')}
         </button>
@@ -82,6 +130,8 @@ export default function App() {
         onChange={(nextLanguage: Language) => void saveConfig({ ...config, language: nextLanguage })}
       />
 
+      <div className="popup__content">{screen === 'time' ? (
+      <>
       {!updates.checking && updates.updateAvailable && (
         <section className="update" aria-label={t('updateSection')}>
           {updates.automaticUpdate ? (
@@ -191,6 +241,36 @@ export default function App() {
       </ul>
 
       <footer className="popup__footer">{t('dashboardFooter')}</footer>
+      </>
+      ) : screen === 'achievements' ? (
+        achievements && (
+          <AchievementsView
+            stats={achievements}
+            config={config}
+            section={achievementSection}
+            onSection={setAchievementSection}
+            t={t}
+          />
+        )
+      ) : (
+        <section className="popup__placeholder" aria-labelledby="popup-section-title">
+          <div className="popup__kitten-space" aria-hidden="true" />
+          <h2 id="popup-section-title">{t('petTitle')}</h2>
+          <p>{t('petPlaceholder')}</p>
+          <p className="popup__purr">{t('purrStatus')}</p>
+        </section>
+      )}
+      <nav className="popup__nav" aria-label={t('moreSections')}>
+        <p className="popup__nav-hint">{t('moreSections')}</p>
+        <div className="popup__nav-buttons">
+          {(['time', 'achievements', 'pet'] as const).map((item) => {
+            const keys = { time: 'timeNav', achievements: 'achievementsNav', pet: 'petNav' } as const;
+            return <button key={item} type="button" aria-current={screen === item ? 'page' : undefined}
+              className="popup__nav-button" onClick={() => setScreen(item)}>{t(keys[item])}</button>;
+          })}
+        </div>
+      </nav>
+      </div>
     </div>
   );
 }

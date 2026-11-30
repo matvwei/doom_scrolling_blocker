@@ -3,6 +3,13 @@
 This file records user-visible changes for each application version. Entries are
 added under the version being prepared, before its version bump is committed.
 
+## [0.8.0]
+
+- Add a local-only Achievements screen with Today, All time, and By site views. Track blocked navigations, overlay bypass attempts, and day streaks in `dsb:achievements`; all labels are RU/EN.
+- Add persistent popup navigation for Time, Achievements, and Pet; retain the existing time dashboard, provide honest placeholders without invented metrics or pet art, and allow Settings to return to the previously selected section. Add RU/EN labels and the “We are already purring” kitten-area message.
+
+- E2E state preparation now verifies the applied config and state and retries reopen on mismatch, which fixes the scenario 17 flake. This does not change the /watch blocking behaviour.
+
 ## [0.7.0]
 
 - Attach separate versioned Chrome and Edge extension ZIP archives to each successful GitHub Release. Archives contain only the respective production WXT output folder; instructions require extraction before loading unpacked and distinguish store installation.

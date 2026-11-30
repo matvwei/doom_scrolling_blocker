@@ -189,3 +189,59 @@ body {
   color: #6d6d78;
   overflow-wrap: anywhere;
 }
+
+
+.popup__content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.popup__placeholder {
+  min-height: 220px;
+  padding: 18px 14px;
+  border: 1px solid #2c2c36;
+  border-radius: 14px;
+  background: #1d1d24;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.popup__placeholder h2 { font-size: 16px; }
+.popup__placeholder p { color: #a7a7b3; font-size: 13px; line-height: 1.45; }
+.popup__kitten-space {
+  width: 116px;
+  height: 88px;
+  border: 1px dashed #555563;
+  border-radius: 16px;
+  background: #18181f;
+}
+.popup__placeholder .popup__purr { color: #d6e4ff; font-weight: 700; }
+.popup__nav { border-top: 1px solid #2c2c36; padding-top: 10px; }
+.popup__nav-hint { color: #8b8b98; font-size: 11px; margin-bottom: 8px; }
+.popup__nav-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.popup__nav-button {
+  min-width: 0; padding: 8px 4px; border: 1px solid #3a3a46; border-radius: 8px;
+  background: #20202a; color: #dddde5; font: inherit; font-size: 12px; cursor: pointer;
+}
+.popup__nav-button[aria-current="page"] { background: #2e6be6; border-color: #2e6be6; color: #fff; font-weight: 700; }
+.popup__nav-button:focus-visible, .popup__settings:focus-visible { outline: 2px solid #9fc0ff; outline-offset: 2px; }
+
+.achievements h2 { font-size: 16px; margin: 0 0 8px; }
+.achievements__tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+.achievements__tab { background: #1d1d26; border: 1px solid #2c2c36; border-radius: 6px; color: #c9c9d4; font-size: 12px; padding: 6px 4px; cursor: pointer; }
+.achievements__tab[aria-pressed="true"] { background: #2e6be6; border-color: #2e6be6; color: #fff; font-weight: 700; }
+.achievements__tab:focus-visible { outline: 2px solid #9fc0ff; outline-offset: 2px; }
+.achievements__counts { list-style: none; margin: 0; padding: 0; }
+.achievements__counts li { display: flex; justify-content: space-between; color: #a7a7b3; font-size: 13px; padding: 4px 0; }
+.achievements__counts strong { color: #e8e8f0; }
+.achievements__streak { color: #a7a7b3; font-size: 13px; margin: 8px 0 0; }
+.achievements__streak strong { color: #d6e4ff; }
+.achievements__sites { list-style: none; margin: 0; padding: 0; }
+.achievements__sites li { border-top: 1px solid #2c2c36; padding: 6px 0; }
+.achievements__sites h3 { font-size: 13px; margin: 0 0 4px; color: #e8e8f0; }
+.achievements > p { color: #a7a7b3; font-size: 13px; }
