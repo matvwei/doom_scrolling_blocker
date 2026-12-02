@@ -3,6 +3,11 @@
 This file records user-visible changes for each application version. Entries are
 added under the version being prepared, before its version bump is committed.
 
+## [0.9.0]
+
+- Add the `hideShorts` setting: a “Hide Shorts elements” / «Скрывать элементы Shorts» switch in the YouTube section. The value is stored in `dsb:config` next to the other YouTube options, defaults to `true`, and non-boolean or missing values normalize back to the default. `config.version` stays `2`; no migration is required.
+- This release adds only the configuration field and the UI control. Hiding Shorts elements on the page is not implemented yet.
+
 ## [0.8.0]
 
 - Add a local-only Achievements screen with Today, All time, and By site views. Track blocked navigations, overlay bypass attempts, and day streaks in `dsb:achievements`; all labels are RU/EN.

@@ -520,3 +520,74 @@ describe('Options page: повреждённый черновик (DEFECT-6)', (
     expect(await screen.findByText(/Session limit: a whole number/)).toBeInTheDocument();
   });
 });
+
+describe('Options page: скрытие элементов Shorts', () => {
+  it('рендерит переключатель с подсказкой и включённым по умолчанию', async () => {
+    installFakeChrome();
+
+    render(<OptionsApp />);
+
+    await screen.findByRole('heading', { name: 'Настройки Doomscroll Blocker' });
+
+    const youtube = within(serviceCard('YouTube Shorts'));
+    const toggle = youtube.getByRole('checkbox', { name: 'Скрывать элементы Shorts' });
+    expect(toggle).toBeChecked();
+    expect(toggle).toBeEnabled();
+    expect(
+      youtube.getByText('Убирает полки и ссылки Shorts из интерфейса YouTube.'),
+    ).toBeInTheDocument();
+  });
+
+  it('клик меняет локальное состояние, сохранение пишет hideShorts в storage', async () => {
+    const fake = installFakeChrome();
+    const user = userEvent.setup();
+
+    render(<OptionsApp />);
+
+    await screen.findByRole('heading', { name: 'Настройки Doomscroll Blocker' });
+
+    const youtube = within(serviceCard('YouTube Shorts'));
+    const toggle = youtube.getByRole('checkbox', { name: 'Скрывать элементы Shorts' });
+
+    await user.click(toggle);
+    expect(toggle).not.toBeChecked();
+    // До сохранения storage не трогаем: черновик живёт только в состоянии формы.
+    expect(fake.data.has(CONFIG_KEY)).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    expect(await screen.findByText('Сохранено')).toBeInTheDocument();
+    const saved = fake.data.get(CONFIG_KEY) as ReturnType<typeof getDefaultConfig>;
+    expect(saved.hideShorts).toBe(false);
+  });
+
+  it('восстанавливает сохранённое значение при повторном рендере', async () => {
+    const config = getDefaultConfig();
+    config.hideShorts = false;
+    installFakeChrome({ [CONFIG_KEY]: config });
+
+    render(<OptionsApp />);
+
+    await screen.findByRole('heading', { name: 'Настройки Doomscroll Blocker' });
+
+    const youtube = within(serviceCard('YouTube Shorts'));
+    expect(
+      youtube.getByRole('checkbox', { name: 'Скрывать элементы Shorts' }),
+    ).not.toBeChecked();
+  });
+
+  it('недоступен при выключенном YouTube, но значение не сбрасывается', async () => {
+    const config = getDefaultConfig();
+    config.services.youtube.enabled = false;
+    installFakeChrome({ [CONFIG_KEY]: config });
+
+    render(<OptionsApp />);
+
+    await screen.findByRole('heading', { name: 'Настройки Doomscroll Blocker' });
+
+    const youtube = within(serviceCard('YouTube Shorts'));
+    const toggle = youtube.getByRole('checkbox', { name: 'Скрывать элементы Shorts' });
+    expect(toggle).toBeDisabled();
+    expect(toggle).toBeChecked();
+  });
+});

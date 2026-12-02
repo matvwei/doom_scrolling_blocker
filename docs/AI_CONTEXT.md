@@ -25,7 +25,7 @@ This file is a practical snapshot for AI agents. Mandatory workflow rules are in
 
 ## Storage contracts
 
-- `dsb:config`: `ExtensionConfig` version 2, including `language`, `youtubeScope`, three built-in services, and `customSites`.
+- `dsb:config`: `ExtensionConfig` version 2, including `language`, `youtubeScope`, `hideShorts` (boolean, default `true`, storage + UI only — no enforcement yet), three built-in services, and `customSites`.
 - `dsb:state`: `Record<targetId, ServiceState>`; target IDs are `youtube`, `instagram`, `tiktok`, or generated custom-site IDs.
 - `dsb:pendingConfig`: interrupted settings draft. It is freshness-sensitive and must never overwrite a newer config.
 - `dsb:achievements`: local achievement stats (`Achievements`), stored separately from config and state: `sites: Record<targetId, {blockedNavigations, overlayTampering}>` (max 200 entries), today's counters, and `streak: {current, best, lastConfirmedDay}`. Damaged values are normalized to safe counters.

@@ -46,6 +46,7 @@ interface CustomSiteForm extends ServiceForm {
 
 interface FormState {
   youtubeScope: YouTubeScope;
+  hideShorts: boolean;
   services: Record<ServiceId, ServiceForm>;
   customSites: CustomSiteForm[];
 }
@@ -84,6 +85,7 @@ function toForm(config: ExtensionConfig): FormState {
   }
   return {
     youtubeScope: config.youtubeScope,
+    hideShorts: config.hideShorts,
     services,
     customSites: config.customSites.map((site) => ({
       id: site.id,
@@ -97,6 +99,7 @@ function toForm(config: ExtensionConfig): FormState {
 function fromForm(form: FormState, language: Language): ExtensionConfig {
   const config = getDefaultConfig(language);
   config.youtubeScope = form.youtubeScope;
+  config.hideShorts = form.hideShorts;
   for (const id of SERVICE_IDS) {
     const service = form.services[id];
     config.services[id] = {
@@ -502,6 +505,29 @@ export default function SettingsApp({ compact = false, onBack }: SettingsAppProp
                       {t('allYoutube')}
                     </label>
                   </div>
+
+                  <div className="field field--switch">
+                    <span className="field__label" id="youtube-hide-shorts-label">
+                      {t('hideShortsLabel')}
+                    </span>
+                    <label className="switch">
+                      <input
+                        type="checkbox"
+                        aria-labelledby="youtube-hide-shorts-label"
+                        aria-describedby="youtube-hide-shorts-hint"
+                        checked={form.hideShorts}
+                        disabled={!service.enabled}
+                        onChange={(event) => {
+                          setForm({ ...form, hideShorts: event.target.checked });
+                          setSaveStatus('idle');
+                        }}
+                      />
+                      <span className="switch__slider" />
+                    </label>
+                  </div>
+                  <p className="field__hint" id="youtube-hide-shorts-hint">
+                    {t('hideShortsHint')}
+                  </p>
                 </div>
               )}
 

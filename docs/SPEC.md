@@ -62,6 +62,7 @@ interface ExtensionConfig {
   version: 2;
   language: 'ru' | 'en';               // default: 'ru'; сохраняется и нормализуется
   youtubeScope: 'shorts' | 'all';      // default: 'shorts'
+  hideShorts: boolean;                 // default: true; только хранение и UI, скрытия элементов пока нет
   services: Record<ServiceId, ServiceConfig>;   // youtube | instagram | tiktok
   customSites: CustomSiteConfig[];
 }
@@ -308,8 +309,12 @@ interface CustomSiteConfig extends ServiceConfig {
 
 - `dsb:config` — `ExtensionConfig` (version 2). Хранилище MVP (version 1: только
   `services`) и конфиги без `language` нормализуются без потерь:
-  `language='ru'`, `youtubeScope='shorts'`, `customSites=[]`; все поля сервисов
-  сохраняются, повреждённые значения — к локализованным дефолтам/границам.
+  `language='ru'`, `youtubeScope='shorts'`, `hideShorts=true`, `customSites=[]`; все поля
+  сервисов сохраняются, повреждённые значения — к локализованным дефолтам/границам.
+  `hideShorts` нормализуется через `coerceBoolean` (небулево или отсутствующее
+  значение → `true`), поэтому `config.version` остаётся `2` и отдельная миграция
+  не требуется. Поле хранится в конфигурации и редактируется в настройках; скрытие
+  элементов Shorts в интерфейсе YouTube в этой версии не реализовано.
 - `dsb:state` — `Record<targetId, ServiceState>`: встроенные сервисы и
   custom-сайты. Счётчики не привязаны к версии конфигурации и не теряются при
   миграции. Background при загрузке отбрасывает ключи состояния целей, которых

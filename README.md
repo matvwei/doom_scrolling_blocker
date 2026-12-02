@@ -10,6 +10,7 @@ There is no custom backend: configuration and statistics are stored in `chrome.s
 
 - **Russian and English interface** — switch languages in the popup or settings. The choice is saved and also applies to the blocking screen, validation errors, and confirmation prompts.
 - **YouTube** — choose between “Shorts only” (`/shorts`, backward-compatible behavior) and “Entire YouTube” (home, `/watch`, and all pages). Changes apply immediately without reinstalling.
+- **Hide Shorts elements** — a toggle in the YouTube section that saves the `hideShorts` preference. The setting is stored in the configuration; hiding Shorts in the page interface is not implemented yet.
 - **Instagram Reels** — the `/` feed, `/reels/*`, and `/reel/*`; profiles, posts, and messages are unaffected.
 - **TikTok** — the entire site.
 - **Custom sites** — add rules through the settings UI without JSON: `https://example.com` blocks the domain and its subdomains, while `https://example.com/section` blocks one section. Each site has independent counters and settings.

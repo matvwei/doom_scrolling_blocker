@@ -45,6 +45,7 @@ describe('значения по умолчанию', () => {
     const config = getDefaultConfig();
     expect(Object.keys(config.services).sort()).toEqual(['instagram', 'tiktok', 'youtube']);
     expect(config.youtubeScope).toBe('shorts');
+    expect(config.hideShorts).toBe(true);
     expect(config.customSites).toEqual([]);
     expect(config.version).toBe(2);
     expect(validateConfig(config)).toBeNull();
@@ -304,5 +305,45 @@ describe('normalizeConfig', () => {
     config.services.youtube.sessionLimitMinutes = -1;
     const errors = validateConfig(config);
     expect(errors?.services?.youtube?.sessionLimitMinutes).toMatch(/whole number/);
+  });
+});
+
+describe('hideShorts', () => {
+  it('по умолчанию включён', () => {
+    expect(getDefaultConfig().hideShorts).toBe(true);
+    expect(getDefaultConfig('en').hideShorts).toBe(true);
+  });
+
+  it('явный false сохраняется при нормализации', () => {
+    expect(normalizeConfig({ hideShorts: false }).hideShorts).toBe(false);
+  });
+
+  it('явный true сохраняется при нормализации', () => {
+    expect(normalizeConfig({ hideShorts: true }).hideShorts).toBe(true);
+  });
+
+  it('небулевы значения дают значение по умолчанию', () => {
+    const values: unknown[] = ['false', 'true', 0, 1, null, {}, [], 'yes'];
+    for (const value of values) {
+      expect(normalizeConfig({ hideShorts: value }).hideShorts).toBe(true);
+    }
+  });
+
+  it('отсутствующее поле даёт значение по умолчанию', () => {
+    expect(normalizeConfig({ language: 'ru', services: {} }).hideShorts).toBe(true);
+  });
+
+  it('старый конфиг без поля не падает и получает дефолт', () => {
+    const legacy = {
+      version: 1,
+      services: {
+        youtube: { enabled: true, sessionLimitMinutes: 15, dailyLimitMinutes: 45, action: 'warning', redirectUrl: '', message: 'x' },
+      },
+      customSites: [],
+    };
+    const normalized = normalizeConfig(legacy);
+    expect(normalized.version).toBe(2);
+    expect(normalized.hideShorts).toBe(true);
+    expect(validateConfig(normalized)).toBeNull();
   });
 });

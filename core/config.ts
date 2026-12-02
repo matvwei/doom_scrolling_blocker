@@ -32,6 +32,8 @@ export interface ExtensionConfig {
   version: 2;
   language: Language;
   youtubeScope: YouTubeScope;
+  /** Скрывать элементы Shorts в интерфейсе YouTube (пока только хранится в конфиге). */
+  hideShorts: boolean;
   services: Record<ServiceId, ServiceConfig>;
   customSites: CustomSiteConfig[];
 }
@@ -68,6 +70,7 @@ export function getDefaultConfig(language: Language = DEFAULT_LANGUAGE): Extensi
     version: 2,
     language,
     youtubeScope: 'shorts',
+    hideShorts: true,
     services: {
       youtube: getDefaultServiceConfig(language),
       instagram: getDefaultServiceConfig(language),
@@ -335,6 +338,7 @@ export function normalizeConfig(raw: unknown): ExtensionConfig {
     version: 2,
     language,
     youtubeScope: rawConfig.youtubeScope === 'all' ? 'all' : 'shorts',
+    hideShorts: coerceBoolean(rawConfig.hideShorts, defaults.hideShorts),
     services,
     customSites: normalizeCustomSites(rawConfig.customSites, language),
   };

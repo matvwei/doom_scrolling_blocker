@@ -252,6 +252,15 @@
   overflow-wrap: anywhere;
 }
 
+/* Пояснение под переключателем: вторичный текст, не конкурирует с label. */
+.field__hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #8b8b98;
+  overflow-wrap: anywhere;
+}
+
 .options__actions {
   display: flex;
   align-items: center;
@@ -350,4 +359,15 @@
 
 .switch input:checked + .switch__slider::before {
   transform: translateX(20px);
+}
+
+/* Выключенный переключатель (например, настройка сервиса YouTube):
+   остаётся видимым, но приглушён и не выглядит активным. */
+.switch input:disabled + .switch__slider {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.switch input:disabled:checked + .switch__slider {
+  background: #3a3a46;
 }
