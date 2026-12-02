@@ -44,7 +44,8 @@ This file is a practical snapshot for AI agents. Mandatory workflow rules are in
 | `core/limits.ts` | Pure counter state machine, rehydration, remaining time, reason labels |
 | `core/achievements.ts` | Local achievement stats model: normalization, day rollover, streaks, milestones, `recordAchievementEvent` |
 | `core/services.ts` | Built-in registry and localized YouTube scope label |
-| `core/messages.ts` | Content/background message contracts, overlay language |
+| `core/messages.ts` | Content/background message contracts, overlay language, `ShortsHideMessage` |
+| `core/shortsHiding.ts` | Shorts CSS selectors/`buildShortsHideCss()` and the single `shouldHideShorts(config, hostname)` predicate |
 | `core/warningSound.ts` | Short Web Audio warning with safe cleanup |
 | `core/updates.ts` | GitHub API, version comparison, release URL |
 | `adapters/storage.ts` | Serialized local storage, config/state/draft operations |

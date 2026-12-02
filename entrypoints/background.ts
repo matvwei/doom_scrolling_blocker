@@ -12,7 +12,14 @@ import {
   type LimitReason,
   type ServiceState,
 } from '../core/limits';
-import { isAchievementEventMessage, isCloseTabMessage, isTabStateMessage, type OverlayMessage } from '../core/messages';
+import {
+  isAchievementEventMessage,
+  isCloseTabMessage,
+  isTabStateMessage,
+  type OverlayMessage,
+  type ShortsHideMessage,
+} from '../core/messages';
+import { shouldHideShorts, YOUTUBE_SHORTS_HOSTS } from '../core/shortsHiding';
 import { confirmProtectionDay, recordAchievementEvent, type AchievementStats } from '../core/achievements';
 import { loadAchievements, saveAchievements } from '../adapters/storage';
 import { classifyUrl } from '../core/matching';
@@ -144,6 +151,37 @@ export default defineBackground(() => {
       .catch(() => {
         // Content script ещё не подключён или вкладка закрылась — скрывать нечего.
       });
+  }
+
+  /**
+   * Отправить текущее состояние CSS-скрытия Shorts в youtube-вкладку.
+   * Ошибка «Receiving end does not exist» ожидаема (content script ещё не
+   * подключён или вкладка закрылась) — проглатываем.
+   */
+  function sendShortsHide(tabId: number, url: string | undefined): void {
+    if (!url) return;
+    let hostname: string;
+    try {
+      hostname = new URL(url).hostname.toLowerCase();
+    } catch {
+      return;
+    }
+    if (!YOUTUBE_SHORTS_HOSTS.includes(hostname)) return;
+    const payload: ShortsHideMessage = {
+      type: 'dsb:shorts-hide',
+      enabled: shouldHideShorts(config, hostname),
+    };
+    chrome.tabs.sendMessage(tabId, payload).catch(() => {
+      // Content script ещё не подключён (свежая страница) — он сам прочитает
+      // конфиг при инициализации, а состояние догонит при следующем событии.
+    });
+  }
+
+  /** Разослать состояние скрытия Shorts во все открытые youtube-вкладки. */
+  function broadcastShortsHide(): void {
+    for (const [tabId, info] of tabs) {
+      sendShortsHide(tabId, info.url);
+    }
   }
 
   /**
@@ -477,6 +515,9 @@ export default defineBackground(() => {
     }
 
     await saveState(tracking);
+    // Настройки применения скрытия Shorts могли измениться (hideShorts,
+    // youtubeScope, enabled) — досылаем итоговый boolean во все youtube-вкладки.
+    broadcastShortsHide();
   }
 
   /**
@@ -545,6 +586,9 @@ export default defineBackground(() => {
       tabs.set(tabId, info);
       if (changeInfo.status === 'loading' && tab.url) {
         onBlockedLoad(tabId, changeInfo.url ?? tab.url, tab.url);
+        // Свежая страница должна получить состояние скрытия Shorts сразу,
+        // не дожидаясь следующего сохранения конфигурации.
+        sendShortsHide(tabId, info.url);
       } else if (changeInfo.url !== undefined) {
         reclassifyTab(tabId, changeInfo.url);
       }

@@ -4,7 +4,7 @@ type StorageListener = (changes: Record<string, unknown>, area: string) => void;
 
 export interface FakeChrome {
   data: Map<string, unknown>;
-  emitStorageChanged: () => void;
+  emitStorageChanged: (changes?: Record<string, unknown>) => void;
   openOptionsPage: ReturnType<typeof vi.fn>;
   requestUpdateCheck: ReturnType<typeof vi.fn>;
   permissions: {
@@ -65,7 +65,7 @@ export function installFakeChrome(initial: Record<string, unknown> = {}): FakeCh
       },
     },
     runtime: {
-      getManifest: vi.fn(() => ({ name: 'Doomscroll Blocker', version: '0.9.0', manifest_version: 3 })),
+      getManifest: vi.fn(() => ({ name: 'Doomscroll Blocker', version: '0.10.0', manifest_version: 3 })),
       openOptionsPage: vi.fn(() => Promise.resolve()),
       requestUpdateCheck: vi.fn(() => Promise.resolve({ status: 'no_update' })),
     },
@@ -96,8 +96,8 @@ export function installFakeChrome(initial: Record<string, unknown> = {}): FakeCh
 
   return {
     data,
-    emitStorageChanged: () => {
-      for (const listener of listeners) listener({}, 'local');
+    emitStorageChanged: (changes: Record<string, unknown> = {}) => {
+      for (const listener of listeners) listener(changes, 'local');
     },
     openOptionsPage: chrome.runtime.openOptionsPage as ReturnType<typeof vi.fn>,
     requestUpdateCheck: chrome.runtime.requestUpdateCheck as ReturnType<typeof vi.fn>,

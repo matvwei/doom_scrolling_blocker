@@ -341,7 +341,7 @@ describe('Popup', () => {
 
     render(<PopupApp />);
 
-    expect(await screen.findByText('v0.9.0')).toBeInTheDocument();
+    expect(await screen.findByText('v0.10.0')).toBeInTheDocument();
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(screen.queryByRole('link', { name: 'Обновить дополнение' })).not.toBeInTheDocument();
   });
@@ -356,7 +356,7 @@ describe('Popup', () => {
 
     render(<PopupApp />);
 
-    expect(await screen.findByText('v0.9.0')).toBeInTheDocument();
+    expect(await screen.findByText('v0.10.0')).toBeInTheDocument();
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(screen.queryByRole('link', { name: 'Обновить дополнение' })).not.toBeInTheDocument();
     expect(fake.requestUpdateCheck).toHaveBeenCalled();
@@ -368,12 +368,12 @@ describe('Popup', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ tag_name: 'v0.9.1' }),
+      json: async () => ({ tag_name: 'v0.10.1' }),
     })));
 
     render(<PopupApp />);
 
-    expect(await screen.findByText('Доступна версия 0.9.1')).toBeInTheDocument();
+    expect(await screen.findByText('Доступна версия 0.10.1')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Обновить дополнение' })).toHaveAttribute(
       'href',
       'https://github.com/matvwei/doom_scrolling_blocker/releases/latest',
@@ -386,7 +386,7 @@ describe('Popup', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ tag_name: 'v0.9.1' }),
+      json: async () => ({ tag_name: 'v0.10.1' }),
     })));
 
     render(<PopupApp />);

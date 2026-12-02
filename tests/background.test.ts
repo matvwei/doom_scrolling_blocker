@@ -200,3 +200,157 @@ describe('background overlay delivery guard', () => {
     expect(shows).toHaveLength(1);
   });
 });
+
+/**
+ * Запуск background с лимитами, при которых youtube-вкладка НЕ блокируется:
+ * тесты скрытия Shorts проверяют только рассылку dsb:shorts-hide.
+ */
+async function startShortsBackground(
+  apply: (config: ReturnType<typeof getDefaultConfig>) => void = () => {},
+) {
+  const fake = installFakeChrome();
+  const config = getDefaultConfig();
+  Object.assign(config.services.youtube, {
+    sessionLimitMinutes: 60,
+    dailyLimitMinutes: 120,
+    action: 'warning',
+  });
+  apply(config);
+  fake.data.set(CONFIG_KEY, config);
+
+  const onUpdated = event<
+    (tabId: number, changeInfo: { status?: string; url?: string }, tab: { id: number; url: string }) => void
+  >();
+  const tab = { id: 21, windowId: 3, active: true, url: 'https://www.youtube.com/' };
+  const chrome = (globalThis as any).chrome;
+  chrome.tabs = {
+    query: vi.fn().mockResolvedValue([tab]),
+    get: vi.fn().mockResolvedValue(tab),
+    sendMessage: vi.fn(() => Promise.resolve(undefined)),
+    remove: vi.fn().mockResolvedValue(undefined),
+    update: vi.fn().mockResolvedValue(undefined),
+    onUpdated,
+    onRemoved: event(),
+    onActivated: event(),
+  };
+  chrome.windows = { getAll: vi.fn().mockResolvedValue([{ id: 3, focused: true }]), onFocusChanged: event() };
+  chrome.runtime.onUpdateAvailable = event();
+  chrome.runtime.onMessage = event();
+  chrome.runtime.onSuspend = event();
+  chrome.runtime.reload = vi.fn();
+  chrome.permissions.onAdded = event();
+  chrome.alarms = { create: vi.fn().mockResolvedValue(undefined), onAlarm: event() };
+  vi.spyOn(globalThis, 'setInterval').mockImplementation((() => 0) as any);
+
+  const background = await import('../entrypoints/background');
+  (background.default as unknown as () => void)();
+  await vi.waitFor(() => expect(onUpdated.addListener).toHaveBeenCalledOnce());
+
+  // Вкладка попадает в карту tabs с youtube-URL.
+  onUpdated.emit(tab.id, { status: 'loading' }, tab);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  /** Сохранить новый конфиг и разбудить обработчик storage.onChanged. */
+  const saveConfig = async (next: ReturnType<typeof getDefaultConfig>) => {
+    fake.data.set(CONFIG_KEY, next);
+    fake.emitStorageChanged({ [CONFIG_KEY]: { newValue: next } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  const shortsCalls = () =>
+    chrome.tabs.sendMessage.mock.calls.filter(
+      (call: any[]) => call[1]?.type === 'dsb:shorts-hide',
+    ) as Array<[number, { type: string; enabled: boolean }]>;
+
+  return { chrome, fake, onUpdated, tab, config, saveConfig, shortsCalls };
+}
+
+describe('background Shorts hiding broadcast', () => {
+  it('hideShorts=true → dsb:shorts-hide(enabled=true) в youtube-вкладку', async () => {
+    const { chrome, tab, config, saveConfig } = await startShortsBackground();
+    expect(config.hideShorts).toBe(true);
+
+    await saveConfig(config);
+
+    await vi.waitFor(() => {
+      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+        tab.id,
+        { type: 'dsb:shorts-hide', enabled: true },
+      );
+    });
+  });
+
+  it('hideShorts=false → dsb:shorts-hide(enabled=false)', async () => {
+    const { chrome, tab, config, saveConfig } = await startShortsBackground();
+    config.hideShorts = false;
+
+    await saveConfig(config);
+
+    await vi.waitFor(() => {
+      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+        tab.id,
+        { type: 'dsb:shorts-hide', enabled: false },
+      );
+    });
+  });
+
+  it("youtubeScope='all' → dsb:shorts-hide(enabled=false) даже при hideShorts=true", async () => {
+    const { chrome, tab, config, saveConfig } = await startShortsBackground();
+    config.youtubeScope = 'all';
+    config.hideShorts = true;
+
+    await saveConfig(config);
+
+    await vi.waitFor(() => {
+      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+        tab.id,
+        { type: 'dsb:shorts-hide', enabled: false },
+      );
+    });
+  });
+
+  it('сервис YouTube выключен → enabled=false', async () => {
+    const { chrome, tab, config, saveConfig } = await startShortsBackground();
+    config.services.youtube.enabled = false;
+
+    await saveConfig(config);
+
+    await vi.waitFor(() => {
+      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+        tab.id,
+        { type: 'dsb:shorts-hide', enabled: false },
+      );
+    });
+  });
+
+  it('в не-youtube вкладку сообщение не отправляется', async () => {
+    const { chrome, onUpdated, saveConfig, config } = await startShortsBackground();
+    const foreign = { id: 33, windowId: 3, active: false, url: 'https://example.com/' };
+    chrome.tabs.query.mockResolvedValue([foreign]);
+    onUpdated.emit(foreign.id, { url: foreign.url }, foreign);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    chrome.tabs.sendMessage.mockClear();
+
+    await saveConfig(config);
+
+    const forForeign = chrome.tabs.sendMessage.mock.calls.filter(
+      (call: any[]) => call[0] === foreign.id && call[1]?.type === 'dsb:shorts-hide',
+    );
+    expect(forForeign).toHaveLength(0);
+  });
+
+  it("tabs.onUpdated status='loading' сразу доставляет состояние скрытия", async () => {
+    const { chrome, onUpdated, tab } = await startShortsBackground();
+    chrome.tabs.sendMessage.mockClear();
+
+    onUpdated.emit(tab.id, { status: 'loading' }, tab);
+
+    await vi.waitFor(() => {
+      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+        tab.id,
+        { type: 'dsb:shorts-hide', enabled: true },
+      );
+    });
+  });
+});

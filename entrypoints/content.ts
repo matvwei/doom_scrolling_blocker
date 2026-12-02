@@ -1,7 +1,9 @@
 import { defineContentScript } from 'wxt/utils/define-content-script';
-import type { OverlayMessage } from '../core/messages';
+import { isShortsHideMessage, type OverlayMessage } from '../core/messages';
 import { playWarningSound } from '../core/warningSound';
 import { translate } from '../core/i18n';
+import { buildShortsHideCss, shouldHideShorts } from '../core/shortsHiding';
+import { loadConfig } from '../adapters/storage';
 
 const HOST_ID = 'dsb-overlay-host';
 
@@ -204,6 +206,35 @@ export class DoomscrollOverlay {
   }
 }
 
+/**
+ * CSS-скрытие элементов YouTube Shorts.
+ *
+ * Инвариант: узлы YouTube никогда не удаляются — вставляется ровно один
+ * <style data-dsb-owned>, а YouTube (SPA) сам применяет правила к новым узлам.
+ */
+export const SHORTS_STYLE_ID = 'dsb-hide-shorts';
+
+/** Включить скрытие: создать style-тег, если его ещё нет (идемпотентно). */
+export function applyShortsHiding(): void {
+  if (document.getElementById(SHORTS_STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = SHORTS_STYLE_ID;
+  style.setAttribute('data-dsb-owned', '');
+  style.textContent = buildShortsHideCss();
+  (document.head ?? document.documentElement).appendChild(style);
+}
+
+/** Выключить скрытие: удалить только собственный style-тег. */
+export function clearShortsHiding(): void {
+  document.getElementById(SHORTS_STYLE_ID)?.remove();
+}
+
+/** Привести состояние скрытия к значению enabled. */
+export function setShortsHiding(enabled: boolean): void {
+  if (enabled) applyShortsHiding();
+  else clearShortsHiding();
+}
+
 const overlay = new DoomscrollOverlay();
 
 export default defineContentScript({
@@ -248,11 +279,25 @@ export default defineContentScript({
     // и подстраховывает от пропущенных событий visibility/focus.
     setInterval(sendTabState, 5000);
 
+    // Начальное состояние CSS-скрытия Shorts: читаем конфиг один раз через
+    // адаптер (ключи хранилища не дублируются) и применяем по общему предикату.
+    // Дальше состояние приходит сообщениями dsb:shorts-hide от background.
+    void loadConfig()
+      .then((config) => setShortsHiding(shouldHideShorts(config, window.location.hostname)))
+      .catch(() => {
+        // Хранилище недоступно — оставляем страницу без скрытия.
+      });
+
     chrome.runtime.onMessage.addListener((message: unknown) => {
       if (typeof message !== 'object' || message === null) return;
       const overlayMessage = message as OverlayMessage;
       // Проверка «на связи» от background: слушатель есть — скрипт подключён.
       if ((overlayMessage as { type?: unknown }).type === 'dsb:ping') return;
+      // Итоговый boolean уже посчитан background — предикат здесь не нужен.
+      if (isShortsHideMessage(message)) {
+        setShortsHiding(message.enabled);
+        return;
+      }
       if (overlayMessage.type !== 'dsb:overlay') return;
 
       if (overlayMessage.show) {
