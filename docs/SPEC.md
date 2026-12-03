@@ -371,12 +371,18 @@ overlay'ем, дополнительное скрытие бессмысленн
 | i | `ytd-chip-cloud-chip-renderer:has(a[href*="/shorts"])` | резерв/best-effort: чип-фильтр (может отсутствовать) |
 | j | `yt-tab-shape[tab-title="Shorts"]` | вкладка «Shorts» на странице канала |
 | k | `ytd-search-filter-renderer:has(a[href*="search_query"]):not(:has(a[href*="sp="]))` | чип-фильтр «Shorts» в строке фильтров поиска |
+| l | `grid-shelf-view-model:has(a[href*="/shorts/"])` | полка Shorts на странице результатов поиска |
+| m | `ytm-shorts-lockup-view-model` | карточка Shorts (страховка при смене обёртки полки) |
+| n | `ytm-shorts-lockup-view-model-v2` | та же карточка в v2-разметке |
 
-Всего 11 правил (a–k).
+Всего 14 правил (a–n).
 
-`href*="/shorts/"` используется намеренно: в реальном HTML ссылки абсолютные
-(`https://www.youtube.com/shorts/<id>`), поэтому `href^="/shorts/"` не совпал бы
-никогда. `:has()` требует Chrome 105+, что покрыто требованиями MV3-сборки.
+`href*="/shorts/"` используется намеренно: в живом DOM значения `href`
+**относительные** — `/shorts/<id>`; абсолютная форма
+(`https://www.youtube.com/shorts/<id>`) встречается в сохранённом HTML. Подстрока
+`/shorts/` совпадает в обеих формах, поэтому origin в селекторах не пишется, а
+`href^="/shorts/"` отброшен — он ломался бы на абсолютной форме. `:has()`
+требует Chrome 105+, что покрыто требованиями MV3-сборки.
 Вложенный `:has()` внутри `:not()` поддержан целевыми сборками Chromium
 (проверено `CSS.supports('selector(a:not(:has(b)))')` → `true` в Chromium 158).
 Резервные правила (g–i) — best-effort: при другой разметке или локализованном
