@@ -3,6 +3,14 @@
 This file records user-visible changes for each application version. Entries are
 added under the version being prepared, before its version bump is committed.
 
+## [0.10.1]
+
+- Hide the Shorts tab on channel pages: the new rule `yt-tab-shape[tab-title="Shorts"]` matches the tab by its `tab-title` attribute. Verified on real markup — the attribute stays the English word `Shorts` even in the Russian locale, while sibling tabs are localized («Главная», «Видео», «Трансляции»). Text matching is deliberately not used.
+- Hide the Shorts filter chip on search result pages: the new rule `ytd-search-filter-renderer:has(a[href*="search_query"]):not(:has(a[href*="sp="]))` identifies the chip by the absence of the `sp=` parameter in its `href`. Every other filter («Видео», «Каналов», «Плейлистов») carries `sp=`. Interface text is not used because it is localized.
+- Narrow the list-section rule so mixed results are not hidden: `ytd-item-section-renderer:has(a[href*="/shorts/"]):not(:has(a[href*="/watch"]))`. Measured on a saved search page in Chromium 158: the old rule matched 11 sections and exactly 1 of them also contained `a[href*="/watch"]` links (regular videos). With the `:not()` clause 10 pure-Shorts sections are hidden; visible `/watch` links stayed at 1 before and after injection. Shorts results in the search feed are still hidden.
+- The rule set now contains 11 selectors. The mechanism is unchanged: one `<style id="dsb-hide-shorts" data-dsb-owned>`, only `display: none !important`, no DOM nodes removed or modified.
+- Known limitations: (1) once the user selects the Shorts filter himself, the URL gains `sp=`, the chip stops matching and becomes visible again — a deliberate trade-off that keeps every other filter working; (2) `tab-title="Shorts"` is an attribute, not text — if YouTube ever localizes it, the rule becomes a safe no-op instead of hiding the wrong tab; (3) `yt-tab-shape` is a 2025+ component — older builds used `paper-tab`, and no separate rule is added for those.
+
 ## [0.10.0]
 
 - Implement hiding of YouTube Shorts elements: the existing `hideShorts` setting now injects a single `<style id="dsb-hide-shorts">` rule set. CSS only — no DOM nodes are removed or modified. It hides the Shorts shelf, Shorts cards in feeds and search results, the Shorts entry in the sidebar and mini-guide, and the Shorts filter chip.
