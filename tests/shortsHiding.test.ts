@@ -86,6 +86,37 @@ describe('buildShortsHideCss', () => {
     );
   });
 
+  it('содержит полку Shorts на странице результатов поиска (grid-shelf-view-model)', () => {
+    const css = buildShortsHideCss();
+
+    expect(SHORTS_HIDE_RULES).toContain('grid-shelf-view-model:has(a[href*="/shorts/"])');
+    expect(css).toContain('grid-shelf-view-model:has(a[href*="/shorts/"]) { display: none !important; }');
+  });
+
+  it('содержит карточку Shorts в обеих разметках (ytm-shorts-lockup-view-model и v2)', () => {
+    const css = buildShortsHideCss();
+
+    expect(SHORTS_HIDE_RULES).toContain('ytm-shorts-lockup-view-model');
+    expect(SHORTS_HIDE_RULES).toContain('ytm-shorts-lockup-view-model-v2');
+    expect(css).toContain('ytm-shorts-lockup-view-model { display: none !important; }');
+    expect(css).toContain('ytm-shorts-lockup-view-model-v2 { display: none !important; }');
+  });
+
+  it('содержит 14 правил: 11 прежних плюс 3 правила для полки поиска', () => {
+    expect(SHORTS_HIDE_RULES.length).toBe(14);
+  });
+
+  it('сохраняет клаузу :not(:has(/watch)) — смешанная секция поиска не скрывается', () => {
+    const css = buildShortsHideCss();
+
+    // Регресс: на /results полка Shorts лежит в той же ytd-item-section-renderer,
+    // что и обычные видео. Если из правила e убрать :not(:has(/watch)),
+    // смешанная секция выдачи начнёт скрываться вместе с результатами.
+    expect(css).toContain(
+      'ytd-item-section-renderer:has(a[href*="/shorts/"]):not(:has(a[href*="/watch"])) { display: none !important; }',
+    );
+  });
+
   it('не использует текстовые селекторы: только атрибуты и структурные псевдоклассы', () => {
     const css = buildShortsHideCss();
 

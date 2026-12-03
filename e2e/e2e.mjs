@@ -444,15 +444,15 @@ async function main() {
       'https://api.github.com/repos/matvwei/doom_scrolling_blocker/releases/latest',
       (route) => route.fulfill({
         contentType: 'application/json',
-        body: JSON.stringify({ tag_name: 'v0.10.2' }),
+        body: JSON.stringify({ tag_name: 'v0.10.3' }),
       }),
     );
     await popupPage.goto(`chrome-extension://${extensionId}/popup.html`);
-    await popupPage.getByText('Доступна версия 0.10.2').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
-    check('popup показывает текущую версию из manifest', await popupPage.getByText('v0.10.1').isVisible());
+    await popupPage.getByText('Доступна версия 0.10.3').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+    check('popup показывает текущую версию из manifest', await popupPage.getByText('v0.10.2').isVisible());
     check(
       'popup показывает доступную версию GitHub',
-      await popupPage.getByText('Доступна версия 0.10.2').isVisible(),
+      await popupPage.getByText('Доступна версия 0.10.3').isVisible(),
     );
     check(
       'кнопка обновления ведёт к последнему релизу GitHub',
@@ -510,7 +510,7 @@ async function main() {
     );
     check(
       'английский popup показывает обновление на выбранном языке',
-      await popupPage.getByText('Version 0.10.2 is available').isVisible(),
+      await popupPage.getByText('Version 0.10.3 is available').isVisible(),
     );
     check('выбранный язык сохраняется', (await readStoredConfig())?.language === 'en');
     await checkGeometry(check, 'popup dashboard EN: геометрия без overflow', popupPage);
@@ -1238,6 +1238,45 @@ async function main() {
       englishOverlayText.includes('Enough doomscrolling. Time to get back to work'),
     );
     await englishPage.close().catch(() => {});
+
+    console.log('\nСценарий 26: полка Shorts на странице поиска скрыта, обычные видео остаются');
+    await primeAndReload(baseConfig(), primedYoutubeState());
+    const searchPage = await context.newPage();
+    await searchPage.route('**/*', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><html><head><title>search</title></head><body>
+          <ytd-item-section-renderer>
+            <grid-shelf-view-model>
+              <h2>Shorts</h2>
+              <div><ytm-shorts-lockup-view-model><a href="/shorts/x1">s1</a></ytm-shorts-lockup-view-model></div>
+              <div><ytm-shorts-lockup-view-model><a href="/shorts/x2">s2</a></ytm-shorts-lockup-view-model></div>
+            </grid-shelf-view-model>
+            <ytd-video-renderer><a href="/watch?v=w1">video one</a></ytd-video-renderer>
+            <ytd-video-renderer><a href="/watch?v=w2">video two</a></ytd-video-renderer>
+          </ytd-item-section-renderer>
+        </body></html>`,
+      }),
+    );
+    await searchPage.goto('https://www.youtube.com/results?search_query=test').catch(() => {});
+    await searchPage.locator('#dsb-hide-shorts').waitFor({ state: 'attached', timeout: 10000 }).catch(() => {});
+    check(
+      'полка Shorts (grid-shelf-view-model) скрыта',
+      (await searchPage.locator('grid-shelf-view-model').first().isVisible()) === false,
+    );
+    check(
+      'карточки Shorts скрыты',
+      (await searchPage.locator('ytm-shorts-lockup-view-model').first().isVisible()) === false,
+    );
+    check(
+      'обычное видео в той же секции видно',
+      (await searchPage.locator('a[href="/watch?v=w1"]').isVisible()) === true,
+    );
+    check(
+      'второе обычное видео тоже видно',
+      (await searchPage.locator('a[href="/watch?v=w2"]').isVisible()) === true,
+    );
+    await searchPage.close().catch(() => {});
   } finally {
     await context.close().catch(() => {});
   }

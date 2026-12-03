@@ -16,9 +16,11 @@ export const YOUTUBE_SHORTS_HOSTS: readonly string[] = ['www.youtube.com', 'm.yo
  * `:has()` поддерживается в Chrome 105+; расширение требует MV3-браузер
  * не старше этой версии.
  *
- * ВАЖНО: ссылки в реальном HTML YouTube абсолютные
- * (`https://www.youtube.com/shorts/<id>`), поэтому используется только
- * `href*="/shorts/"`. Селектор `href^="/shorts/"` не совпал бы никогда.
+ * ВАЖНО: в живом DOM ссылки относительные (`/shorts/<id>`); в сохранённом
+ * HTML встречается и абсолютная форма (`https://www.youtube.com/shorts/<id>`).
+ * `href*="/shorts/"` совпадает в обеих формах, поэтому origin в селекторах
+ * не указывается, а `href^="/shorts/"` отброшен: он ломается на абсолютной
+ * форме.
  */
 export const SHORTS_HIDE_RULES: readonly string[] = [
   // Полка Shorts на главной странице и в подписках.
@@ -57,6 +59,21 @@ export const SHORTS_HIDE_RULES: readonly string[] = [
   // «Каналов», «Плейлистов» и прочих sp= присутствует). Текст интерфейса
   // не используется — он локализуется.
   'ytd-search-filter-renderer:has(a[href*="search_query"]):not(:has(a[href*="sp="]))',
+  // Полка Shorts на странице результатов поиска. Замер (Chromium, /results):
+  // 34 ссылки /shorts/, ни одного ytd-reel-shelf-renderer /
+  // ytd-rich-shelf-renderer, полка — `grid-shelf-view-model` с заголовком
+  // «Shorts» (h2.ytShelfHeaderLayoutTitle) внутри неё самой. Поэтому селектор
+  // цепляется за ссылку на /shorts/, а не за класс заголовка: заголовок уходит
+  // вместе с полкой как её дочерний узел. Правило не задевает обычную выдачу:
+  // полка — отдельный элемент внутри ytd-item-section-renderer, ссылок
+  // /watch внутри неё 0, а карточки обычных видео лежат в соседних
+  // ytd-video-renderer той же секции и остаются видимыми.
+  'grid-shelf-view-model:has(a[href*="/shorts/"])',
+  // Карточка Shorts внутри полки — страховка на случай, если полка-обёртка
+  // сменит имя компонента: карточка останется тем же ytm-элементом.
+  'ytm-shorts-lockup-view-model',
+  // Та же карточка в v2-разметке (наблюдается как отдельный тег).
+  'ytm-shorts-lockup-view-model-v2',
 ];
 
 /**

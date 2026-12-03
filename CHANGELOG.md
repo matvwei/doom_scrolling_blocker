@@ -3,6 +3,13 @@
 This file records user-visible changes for each application version. Entries are
 added under the version being prepared, before its version bump is committed.
 
+## [0.10.2]
+
+- Fix hiding of the Shorts shelf on YouTube search result pages. Live measurement on `/results?search_query=…` (Chromium): the page had 34 `/shorts/` links but no `ytd-reel-shelf-renderer`, `ytd-rich-shelf-renderer`, `ytd-rich-item-renderer` or `ytd-rich-section-renderer`. The shelf is a `grid-shelf-view-model` element whose heading (`h2.ytShelfHeaderLayoutTitle`, «Shorts») sits inside the shelf itself and which contains zero `/watch` links. The new rule `grid-shelf-view-model:has(a[href*="/shorts/"])` hides the shelf together with its heading while regular videos in the same section stay visible.
+- Add two fallback rules for the Shorts card itself: `ytm-shorts-lockup-view-model` and `ytm-shorts-lockup-view-model-v2`. They keep hiding the cards if the wrapper component is ever renamed.
+- The rule set now contains 14 selectors. The existing 11 rules are unchanged, including `ytd-item-section-renderer:has(a[href*="/shorts/"]):not(:has(a[href*="/watch"]))`: on search pages both shelves live inside one section that also holds regular results, so that rule correctly matches nothing there and must not be relaxed.
+- Correct the documentation of link form: in the live DOM `href` values are relative (`/shorts/<id>`), not absolute. `href*="/shorts/"` matches both forms, so no origin is written in the selectors.
+
 ## [0.10.1]
 
 - Hide the Shorts tab on channel pages: the new rule `yt-tab-shape[tab-title="Shorts"]` matches the tab by its `tab-title` attribute. Verified on real markup — the attribute stays the English word `Shorts` even in the Russian locale, while sibling tabs are localized («Главная», «Видео», «Трансляции»). Text matching is deliberately not used.
