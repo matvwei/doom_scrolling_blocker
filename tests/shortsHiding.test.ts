@@ -53,6 +53,51 @@ describe('buildShortsHideCss', () => {
     expect(css).not.toContain('content:');
     expect(css.split('display: none !important;').length - 1).toBe(SHORTS_HIDE_RULES.length);
   });
+
+  it('содержит вкладку «Shorts» на странице канала', () => {
+    const css = buildShortsHideCss();
+
+    expect(SHORTS_HIDE_RULES).toContain('yt-tab-shape[tab-title="Shorts"]');
+    expect(css).toContain('yt-tab-shape[tab-title="Shorts"] { display: none !important; }');
+  });
+
+  it('содержит чип-фильтр «Shorts» в поиске, определённый по отсутствию sp=', () => {
+    const css = buildShortsHideCss();
+
+    expect(SHORTS_HIDE_RULES).toContain(
+      'ytd-search-filter-renderer:has(a[href*="search_query"]):not(:has(a[href*="sp="]))',
+    );
+    expect(css).toContain(
+      'ytd-search-filter-renderer:has(a[href*="search_query"]):not(:has(a[href*="sp="])) { display: none !important; }',
+    );
+  });
+
+  it('не скрывает смешанную секцию выдачи: правило 5 исключает секции с /watch', () => {
+    const css = buildShortsHideCss();
+
+    // Замер на сохранённой странице поиска: без `:not` правило совпадает с 11
+    // секциями, и ровно одна из них содержит обычные видео. Такая секция
+    // (выдача вместе с watch-результатами) скрываться не должна.
+    expect(css).toContain(
+      'ytd-item-section-renderer:has(a[href*="/shorts/"]):not(:has(a[href*="/watch"])) { display: none !important; }',
+    );
+    expect(css).not.toContain(
+      'ytd-item-section-renderer:has(a[href*="/shorts/"]) { display: none !important; }',
+    );
+  });
+
+  it('не использует текстовые селекторы: только атрибуты и структурные псевдоклассы', () => {
+    const css = buildShortsHideCss();
+
+    expect(css).not.toContain(':contains');
+    expect(css).not.toContain(':has-text');
+    for (const selector of SHORTS_HIDE_RULES) {
+      // Каждое вхождение «Shorts» должно быть внутри значения атрибута:
+      // [tab-title="Shorts"], [title="Shorts"], [aria-label="Shorts"].
+      const withoutAttrValues = selector.replace(/\[[^\]]*\]/g, '');
+      expect(withoutAttrValues).not.toContain('Shorts');
+    }
+  });
 });
 
 describe('shouldHideShorts', () => {

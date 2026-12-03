@@ -30,7 +30,12 @@ export const SHORTS_HIDE_RULES: readonly string[] = [
   // Отдельная карточка Shorts в сетке рекомендаций.
   'ytd-rich-item-renderer:has(a[href*="/shorts/"])',
   // Секция списка (страница подписок, результаты поиска).
-  'ytd-item-section-renderer:has(a[href*="/shorts/"])',
+  // Сужено по замеру на сохранённой странице поиска (Chromium 158): правило
+  // без `:not` совпадает с 11 секциями, и ровно одна из них содержит обычные
+  // видео (`a[href*="/watch"]`, 4 ссылки). Такая смешанная секция — выдача
+  // вместе с watch-результатами, её скрывать нельзя; `:not(:has(...))`
+  // оставляет 10 секций, состоящих только из ссылок Shorts.
+  'ytd-item-section-renderer:has(a[href*="/shorts/"]):not(:has(a[href*="/watch"]))',
   // Пункт бокового меню со ссылкой на Shorts.
   'ytd-guide-entry-renderer:has(a[href*="/shorts"])',
   // Резерв для пункта меню без href: ссылка с id=endpoint и title="Shorts".
@@ -43,6 +48,15 @@ export const SHORTS_HIDE_RULES: readonly string[] = [
   // Резерв для чипа-фильтра ленты. Best-effort: чип может отсутствовать
   // или иметь другую разметку — тогда правило просто не применяется.
   'ytd-chip-cloud-chip-renderer:has(a[href*="/shorts"])',
+  // Подтверждено на реальной разметке: вкладка «Shorts» на странице канала.
+  // tab-title остаётся английским «Shorts» даже в русской локали
+  // (соседние вкладки локализованы: «Главная», «Видео», «Трансляции»).
+  'yt-tab-shape[tab-title="Shorts"]',
+  // Чип-фильтр «Shorts» в строке фильтров поиска. Единственный признак,
+  // отличающий его от остальных: href без параметра sp= (у «Видео»,
+  // «Каналов», «Плейлистов» и прочих sp= присутствует). Текст интерфейса
+  // не используется — он локализуется.
+  'ytd-search-filter-renderer:has(a[href*="search_query"]):not(:has(a[href*="sp="]))',
 ];
 
 /**
