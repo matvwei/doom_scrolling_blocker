@@ -39,8 +39,14 @@ export interface OverlayMessage {
   redirectUrl?: string | null;
 }
 
+/** Background → content script: включить/выключить CSS-скрытие элементов Shorts. */
+export interface ShortsHideMessage {
+  type: 'dsb:shorts-hide';
+  enabled: boolean;
+}
+
 export type BackgroundMessage = TabStateMessage | CloseTabMessage | PingMessage | AchievementEventMessage;
-export type ContentMessage = OverlayMessage;
+export type ContentMessage = OverlayMessage | ShortsHideMessage;
 
 export function isTabStateMessage(msg: unknown): msg is TabStateMessage {
   return (
@@ -53,6 +59,15 @@ export function isTabStateMessage(msg: unknown): msg is TabStateMessage {
 export function isCloseTabMessage(msg: unknown): msg is CloseTabMessage {
   return (
     typeof msg === 'object' && msg !== null && (msg as { type?: unknown }).type === 'dsb:close-tab'
+  );
+}
+
+export function isShortsHideMessage(msg: unknown): msg is ShortsHideMessage {
+  return (
+    typeof msg === 'object' &&
+    msg !== null &&
+    (msg as { type?: unknown }).type === 'dsb:shorts-hide' &&
+    typeof (msg as { enabled?: unknown }).enabled === 'boolean'
   );
 }
 

@@ -3,6 +3,18 @@
 This file records user-visible changes for each application version. Entries are
 added under the version being prepared, before its version bump is committed.
 
+## [0.10.0]
+
+- Implement hiding of YouTube Shorts elements: the existing `hideShorts` setting now injects a single `<style id="dsb-hide-shorts">` rule set. CSS only — no DOM nodes are removed or modified. It hides the Shorts shelf, Shorts cards in feeds and search results, the Shorts entry in the sidebar and mini-guide, and the Shorts filter chip.
+- Hiding applies only when all conditions hold: host is `www.youtube.com` or `m.youtube.com`, the YouTube service is enabled, `youtubeScope` is `shorts`, and `hideShorts` is `true`. With `youtubeScope: 'all'` nothing is hidden, because the overlay already blocks the whole site. The single predicate is `shouldHideShorts()` in the new `core/shortsHiding.ts`, shared by content script and background so the decision never diverges.
+- Background sends the new `dsb:shorts-hide` content message on config save and on `tabs.onUpdated` with `status='loading'`, so a freshly loaded page receives the state without waiting for a save. A missing content script is ignored; a fresh page reads the config itself during initialization.
+- Selectors rely on `:has()` (Chrome 105+) and on `href*="/shorts/"`, because real YouTube links are absolute. The no-href sidebar, mini-guide, and chip rules are best-effort: when the markup differs the selector simply does not match and the page is unaffected.
+
+## [0.9.0]
+
+- Add the `hideShorts` setting: a “Hide Shorts elements” / «Скрывать элементы Shorts» switch in the YouTube section. The value is stored in `dsb:config` next to the other YouTube options, defaults to `true`, and non-boolean or missing values normalize back to the default. `config.version` stays `2`; no migration is required.
+- This release adds only the configuration field and the UI control. Hiding Shorts elements on the page is not implemented yet.
+
 ## [0.8.0]
 
 - Add a local-only Achievements screen with Today, All time, and By site views. Track blocked navigations, overlay bypass attempts, and day streaks in `dsb:achievements`; all labels are RU/EN.

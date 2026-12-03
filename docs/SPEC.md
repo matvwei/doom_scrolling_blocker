@@ -62,6 +62,7 @@ interface ExtensionConfig {
   version: 2;
   language: 'ru' | 'en';               // default: 'ru'; сохраняется и нормализуется
   youtubeScope: 'shorts' | 'all';      // default: 'shorts'
+  hideShorts: boolean;                 // default: true; CSS-скрытие Shorts, см. §7a
   services: Record<ServiceId, ServiceConfig>;   // youtube | instagram | tiktok
   customSites: CustomSiteConfig[];
 }
@@ -308,8 +309,12 @@ interface CustomSiteConfig extends ServiceConfig {
 
 - `dsb:config` — `ExtensionConfig` (version 2). Хранилище MVP (version 1: только
   `services`) и конфиги без `language` нормализуются без потерь:
-  `language='ru'`, `youtubeScope='shorts'`, `customSites=[]`; все поля сервисов
-  сохраняются, повреждённые значения — к локализованным дефолтам/границам.
+  `language='ru'`, `youtubeScope='shorts'`, `hideShorts=true`, `customSites=[]`; все поля
+  сервисов сохраняются, повреждённые значения — к локализованным дефолтам/границам.
+  `hideShorts` нормализуется через `coerceBoolean` (небулево или отсутствующее
+  значение → `true`), поэтому `config.version` остаётся `2` и отдельная миграция
+  не требуется. Поле хранится в конфигурации, редактируется в настройках и
+  управляет CSS-скрытием элементов Shorts (см. §7a).
 - `dsb:state` — `Record<targetId, ServiceState>`: встроенные сервисы и
   custom-сайты. Счётчики не привязаны к версии конфигурации и не теряются при
   миграции. Background при загрузке отбрасывает ключи состояния целей, которых
@@ -326,6 +331,68 @@ interface CustomSiteConfig extends ServiceConfig {
 - Custom-сайты с неразбираемым адресом при нормализации отбрасываются; поля
   чинятся; дублирующиеся id — перевыпускаются.
 
+## 7a. CSS-скрытие элементов Shorts
+
+Настройка `hideShorts` скрывает элементы YouTube Shorts **только через CSS**: в
+страницу добавляется один `<style id="dsb-hide-shorts" data-dsb-owned>`, узлы
+DOM никогда не удаляются и не изменяются. YouTube — SPA с собственным
+рендерингом; удаление узлов ломало бы его и требовало повторных мутаций.
+
+### Условия включения
+
+Скрытие работает только при выполнении **всех** условий. Единый предикат —
+`shouldHideShorts(config, hostname)` из `core/shortsHiding.ts`; его используют и
+content script, и background, чтобы решение не расходилось:
+
+1. `hostname` (без учёта регистра) — `www.youtube.com` или `m.youtube.com`;
+2. `config.services.youtube.enabled === true`;
+3. `config.youtubeScope === 'shorts'`;
+4. `config.hideShorts === true`.
+
+При `youtubeScope === 'all'` ничего не скрывается: сайт целиком блокируется
+overlay'ем, дополнительное скрытие бессмысленно и мешало бы странице блокировки.
+
+### Селекторы
+
+Порядок детерминирован и задан в `SHORTS_HIDE_RULES`. Каждое правило —
+`<selector> { display: none !important; }`, по одной строке на правило, CSS
+заканчивается переводом строки (`buildShortsHideCss()`):
+
+| № | Селектор | Назначение |
+| --- | --- | --- |
+| a | `ytd-reel-shelf-renderer` | полка Shorts на главной и в подписках |
+| b | `ytd-rich-shelf-renderer[is-shorts]` | новая разметка полки Shorts |
+| c | `ytd-rich-section-renderer:has(a[href*="/shorts/"])` | секция сетки со ссылкой на Shorts |
+| d | `ytd-rich-item-renderer:has(a[href*="/shorts/"])` | карточка Shorts в рекомендациях |
+| e | `ytd-item-section-renderer:has(a[href*="/shorts/"])` | секция списка (подписки, поиск) |
+| f | `ytd-guide-entry-renderer:has(a[href*="/shorts"])` | пункт бокового меню |
+| g | `ytd-guide-entry-renderer:has(a#endpoint[title="Shorts"])` | резерв: пункт меню без href |
+| h | `ytd-mini-guide-entry-renderer[aria-label="Shorts"]` | резерв: свёрнутое мини-меню |
+| i | `ytd-chip-cloud-chip-renderer:has(a[href*="/shorts"])` | резерв/best-effort: чип-фильтр (может отсутствовать) |
+
+`href*="/shorts/"` используется намеренно: в реальном HTML ссылки абсолютные
+(`https://www.youtube.com/shorts/<id>`), поэтому `href^="/shorts/"` не совпал бы
+никогда. `:has()` требует Chrome 105+, что покрыто требованиями MV3-сборки.
+Резервные правила (g–i) — best-effort: при другой разметке или локализованном
+`aria-label` селектор просто не совпадёт и останется безопасным no-op, страница
+не ломается.
+
+### Доставка состояния
+
+- При инициализации content script один раз читает конфиг через
+  `adapters/storage` и применяет скрытие, если `shouldHideShorts` истинно.
+- Background рассылает `{ type: 'dsb:shorts-hide', enabled }` (см. `core/messages.ts`)
+  в каждую youtube-вкладку при сохранении конфига и при `tabs.onUpdated` со
+  `status='loading'`, чтобы свежая страница получила состояние без ожидания
+  сохранения. Ошибка «Receiving end does not exist» проглатывается: content
+  script свежей страницы применит скрытие сам при инициализации.
+- Content script применяет и снимает скрытие идемпотентно: повторный `apply`
+  не создаёт второй тег, `clear` удаляет только тег с `id="dsb-hide-shorts"` и
+  не падает при его отсутствии. Тег помечен `data-dsb-owned`, лежит вне Shadow
+  DOM overlay, поэтому `MutationObserver` overlay не считает его вмешательством.
+- SPA-навигация отдельных слушателей не требует: CSS автоматически действует
+  на новые узлы, добавленные после перехода.
+
 ## 8. Архитектура
 
 ```
@@ -338,6 +405,8 @@ core/             чистый домен, без API браузера (юнит
   limits.ts       ServiceState, tickServiceState, getExceeded, rehydrate, remaining
   time.ts         localDayKey, formatClock
   messages.ts     контракты сообщений content <-> background
+  shortsHiding.ts селекторы и CSS скрытия Shorts, единый предикат shouldHideShorts
+                  (используется и content script, и background)
   warningSound.ts короткий двухтональный сигнал предупреждения через Web Audio API
   updates.ts      GitHub releases API, сравнение версий и постоянный URL релиза
 adapters/

@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DoomscrollOverlay } from '../entrypoints/content';
+import {
+  DoomscrollOverlay,
+  SHORTS_STYLE_ID,
+  applyShortsHiding,
+  clearShortsHiding,
+  setShortsHiding,
+} from '../entrypoints/content';
 import { playWarningSound } from '../core/warningSound';
 
 vi.mock('../core/warningSound', () => ({ playWarningSound: vi.fn() }));
@@ -97,5 +103,57 @@ describe('DoomscrollOverlay', () => {
     host?.remove();
     await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
     expect(confirm).toHaveBeenCalledWith('Are you sure you want to keep wasting your time?');
+  });
+});
+
+describe('CSS-скрытие элементов Shorts', () => {
+  beforeEach(() => {
+    clearShortsHiding();
+  });
+
+  afterEach(() => {
+    clearShortsHiding();
+  });
+
+  it('создаёт ровно один style-тег с правилами', () => {
+    applyShortsHiding();
+
+    const styles = document.querySelectorAll(`style#${SHORTS_STYLE_ID}`);
+    expect(styles).toHaveLength(1);
+    const tag = styles[0] as HTMLStyleElement;
+    expect(tag.getAttribute('data-dsb-owned')).toBe('');
+    expect(tag.textContent).toContain('ytd-reel-shelf-renderer { display: none !important; }');
+  });
+
+  it('повторное применение не дублирует тег', () => {
+    applyShortsHiding();
+    applyShortsHiding();
+    applyShortsHiding();
+
+    expect(document.querySelectorAll(`style#${SHORTS_STYLE_ID}`)).toHaveLength(1);
+  });
+
+  it('enabled=false удаляет тег', () => {
+    setShortsHiding(true);
+    expect(document.getElementById(SHORTS_STYLE_ID)).not.toBeNull();
+
+    setShortsHiding(false);
+    expect(document.getElementById(SHORTS_STYLE_ID)).toBeNull();
+  });
+
+  it('clear на отсутствующем теге не падает', () => {
+    expect(() => clearShortsHiding()).not.toThrow();
+  });
+
+  it('не удаляет посторонние style-теги страницы', () => {
+    const foreign = document.createElement('style');
+    foreign.id = 'youtube-own-style';
+    document.head.appendChild(foreign);
+
+    setShortsHiding(true);
+    setShortsHiding(false);
+
+    expect(document.getElementById('youtube-own-style')).not.toBeNull();
+    foreign.remove();
   });
 });

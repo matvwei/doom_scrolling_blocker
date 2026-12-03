@@ -25,7 +25,7 @@ This file is a practical snapshot for AI agents. Mandatory workflow rules are in
 
 ## Storage contracts
 
-- `dsb:config`: `ExtensionConfig` version 2, including `language`, `youtubeScope`, three built-in services, and `customSites`.
+- `dsb:config`: `ExtensionConfig` version 2, including `language`, `youtubeScope`, `hideShorts` (boolean, default `true`, storage + UI only — no enforcement yet), three built-in services, and `customSites`.
 - `dsb:state`: `Record<targetId, ServiceState>`; target IDs are `youtube`, `instagram`, `tiktok`, or generated custom-site IDs.
 - `dsb:pendingConfig`: interrupted settings draft. It is freshness-sensitive and must never overwrite a newer config.
 - `dsb:achievements`: local achievement stats (`Achievements`), stored separately from config and state: `sites: Record<targetId, {blockedNavigations, overlayTampering}>` (max 200 entries), today's counters, and `streak: {current, best, lastConfirmedDay}`. Damaged values are normalized to safe counters.
@@ -44,7 +44,8 @@ This file is a practical snapshot for AI agents. Mandatory workflow rules are in
 | `core/limits.ts` | Pure counter state machine, rehydration, remaining time, reason labels |
 | `core/achievements.ts` | Local achievement stats model: normalization, day rollover, streaks, milestones, `recordAchievementEvent` |
 | `core/services.ts` | Built-in registry and localized YouTube scope label |
-| `core/messages.ts` | Content/background message contracts, overlay language |
+| `core/messages.ts` | Content/background message contracts, overlay language, `ShortsHideMessage` |
+| `core/shortsHiding.ts` | Shorts CSS selectors/`buildShortsHideCss()` and the single `shouldHideShorts(config, hostname)` predicate |
 | `core/warningSound.ts` | Short Web Audio warning with safe cleanup |
 | `core/updates.ts` | GitHub API, version comparison, release URL |
 | `adapters/storage.ts` | Serialized local storage, config/state/draft operations |
