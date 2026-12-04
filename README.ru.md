@@ -93,7 +93,7 @@ Edge:
 ## Тесты
 
 ```bash
-npm test             # юнит-тесты: Vitest + React Testing Library (270 тестов)
+npm test             # юнит-тесты: Vitest + React Testing Library (272 тестов)
 npm run compile      # typecheck без эмиссии (tsc --noEmit)
 npm run build        # production-сборка должна проходить без ошибок
 npm run build:edge   # сборка для Edge

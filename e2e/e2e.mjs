@@ -434,6 +434,56 @@ async function main() {
       [CONFIG_KEY],
     );
     check('лимит TikTok (9 минут) виден в background сразу после сохранения', persisted === 9);
+
+    // Настройка сброса сессии по бездействию: карточка первая, 0 сохраняется,
+    // значение вне диапазона отклоняется и не пишется в хранилище.
+    const firstCardTitle = await optionsPage
+      .locator('.options__cards section .card__title')
+      .first()
+      .textContent();
+    check(
+      'карточка сброса сессии — первая в .options__cards',
+      firstCardTitle?.trim() === 'Сброс сессии по бездействию',
+    );
+
+    const readStoredSessionReset = () =>
+      worker.evaluate(
+        ([key]) => chrome.storage.local.get(key).then((d) => d[key]?.sessionResetMinutes),
+        [CONFIG_KEY],
+      );
+
+    const sessionResetField = optionsPage.getByLabel(/Сброс сессии после бездействия/);
+    await sessionResetField.fill('0');
+    await optionsPage.getByRole('button', { name: 'Сохранить' }).click();
+    await optionsPage
+      .getByText('Сохранено')
+      .waitFor({ state: 'visible', timeout: 5000 })
+      .catch(() => {});
+    check('sessionResetMinutes=0 сохранён в config', (await readStoredSessionReset()) === 0);
+
+    await sessionResetField.fill('9999');
+    await optionsPage.getByRole('button', { name: 'Сохранить' }).click();
+    await optionsPage
+      .getByText(/Сброс сессии: целое число/)
+      .waitFor({ state: 'visible', timeout: 5000 })
+      .catch(() => {});
+    check(
+      'значение вне диапазона показывает ошибку сброса сессии',
+      await optionsPage.getByText(/Сброс сессии: целое число/).isVisible(),
+    );
+    check(
+      'невалидный sessionResetMinutes не меняет config',
+      (await readStoredSessionReset()) === 0,
+    );
+
+    // Возвращаем дефолт, чтобы не влиять на последующие сценарии.
+    await sessionResetField.fill('10');
+    await optionsPage.getByRole('button', { name: 'Сохранить' }).click();
+    await optionsPage
+      .getByText('Сохранено')
+      .waitFor({ state: 'visible', timeout: 5000 })
+      .catch(() => {});
+    check('sessionResetMinutes возвращён к 10', (await readStoredSessionReset()) === 10);
     await optionsPage.close();
 
     console.log('\nСценарий 5: popup — dashboard, настройки внутри popup, custom add/save, layout');

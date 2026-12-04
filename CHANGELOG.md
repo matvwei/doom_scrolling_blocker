@@ -9,7 +9,7 @@ added under the version being prepared, before its version bump is committed.
 - The reset threshold is applied through `sessionResetThresholdMs()`; `rehydrateServiceState` and `tickServiceState` accept a `resetAfterMs` parameter. A `0` threshold keeps the session counter across inactivity, while the day change reset and the daily counter are unaffected.
 - Existing configurations are normalized to the default `10` without a storage migration: the new field is added by `normalizeConfig` and `config.version` stays `2`. A damaged value is clamped to the `0..720` range, and a non-numeric value falls back to `10`.
 - The background passes the configured threshold on restore and on every tick, so a changed value takes effect without reloading the extension.
-- Test suite: 270 unit/component tests (Vitest) and 136 end-to-end scenarios (Playwright) pass on the final state.
+- Test suite: 272 unit/component tests (Vitest) and 141 end-to-end assertions across 26 scenarios (Playwright) pass on the final state.
 
 ## [0.11.0]
 
