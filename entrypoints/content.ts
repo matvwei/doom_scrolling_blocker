@@ -7,6 +7,19 @@ import { loadConfig } from '../adapters/storage';
 
 const HOST_ID = 'dsb-overlay-host';
 
+/**
+ * Флаг «тишины» на documentElement на время сноса артефактов прошлой версии.
+ *
+ * После обновления расширения старый content script остаётся в странице орфаном,
+ * и его MutationObserver продолжает следить за documentElement. Прямое удаление
+ * overlay-host выглядит для него как вмешательство: он вызывает
+ * restoreAfterTamper() с ложным confirm и пытается отправить сообщение из уже
+ * инвалидированного контекста. Пока флаг выставлен, наблюдатель не обрабатывает
+ * мутации. Флаг снимается в микрозадаче, поставленной ПОСЛЕ remove(), поэтому
+ * наблюдатель гарантированно видит его выставленным.
+ */
+export const RESET_FLAG_ATTR = 'data-dsb-resetting';
+
 const OVERLAY_STYLES = `
   :host { all: initial; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -79,7 +92,11 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function sendTabState(): void {
+export function sendTabState(): void {
+  // После обновления расширения старый content script остаётся в открытой вкладке,
+  // но его контекст инвалидирован: без проверки heartbeat бросал бы исключение
+  // каждые 5 секунд до перезагрузки страницы.
+  if (!chrome.runtime?.id) return;
   try {
     void chrome.runtime.sendMessage({
       type: 'dsb:tab-state',
@@ -133,6 +150,7 @@ export class DoomscrollOverlay {
 
   private observeTampering(host: HTMLDivElement, shadow: ShadowRoot): void {
     const observer = new MutationObserver((records) => {
+      if (document.documentElement.hasAttribute(RESET_FLAG_ATTR)) return;
       const tampered = records.some((record) => {
         if (record.target === host || record.target === shadow || shadow.contains(record.target)) {
           return true;
@@ -145,7 +163,11 @@ export class DoomscrollOverlay {
       if (tampered && this.tamperObserver === observer && this.host === host) {
         if (!this.tamperReported && this.payload?.targetId) {
           this.tamperReported = true;
-          void chrome.runtime.sendMessage({ type: 'dsb:achievement-event', event: 'overlay-tamper', targetId: this.payload.targetId });
+          try {
+            void chrome.runtime.sendMessage({ type: 'dsb:achievement-event', event: 'overlay-tamper', targetId: this.payload.targetId });
+          } catch {
+            // Контекст инвалидирован после обновления расширения.
+          }
         }
         this.restoreAfterTamper();
       }
@@ -163,6 +185,8 @@ export class DoomscrollOverlay {
 
   private restoreAfterTamper(): void {
     if (this.restoring || !this.payload) return;
+    // Восстановление overlay обязано работать и в инвалидированном контексте:
+    // гард по chrome.runtime.id стоит только на отправке сообщения ниже.
     this.restoring = true;
     try {
       this.tamperObserver?.disconnect();
@@ -214,13 +238,22 @@ export class DoomscrollOverlay {
  */
 export const SHORTS_STYLE_ID = 'dsb-hide-shorts';
 
-/** Включить скрытие: создать style-тег, если его ещё нет (идемпотентно). */
+/**
+ * Включить скрытие. Идемпотентно по содержимому, а не по факту наличия тега:
+ * после обновления расширения в DOM может висеть тег прошлой версии с устаревшим
+ * CSS, поэтому при расхождении textContent перезаписывается.
+ */
 export function applyShortsHiding(): void {
-  if (document.getElementById(SHORTS_STYLE_ID)) return;
+  const css = buildShortsHideCss();
+  const existing = document.getElementById(SHORTS_STYLE_ID);
+  if (existing) {
+    if (existing.textContent !== css) existing.textContent = css;
+    return;
+  }
   const style = document.createElement('style');
   style.id = SHORTS_STYLE_ID;
   style.setAttribute('data-dsb-owned', '');
-  style.textContent = buildShortsHideCss();
+  style.textContent = css;
   (document.head ?? document.documentElement).appendChild(style);
 }
 
@@ -235,24 +268,50 @@ export function setShortsHiding(enabled: boolean): void {
   else clearShortsHiding();
 }
 
-const overlay = new DoomscrollOverlay();
+const defaultOverlay = new DoomscrollOverlay();
 
-export default defineContentScript({
-  matches: [
-    '*://www.youtube.com/*',
-    '*://m.youtube.com/*',
-    '*://www.instagram.com/*',
-    '*://instagram.com/*',
-    '*://www.tiktok.com/*',
-    '*://tiktok.com/*',
-  ],
-  runAt: 'document_idle',
+/**
+ * Опции запуска content script.
+ *
+ * В рантайме всё берётся по умолчанию; тесты внедряют свои setInterval,
+ * overlay и загрузчик конфига, чтобы проверить идемпотентность инициализации
+ * без реального chrome API.
+ */
+export interface ContentScriptRunOptions {
+  version: string;
+  setInterval?: (handler: () => void, timeout: number) => unknown;
+  overlay?: Pick<DoomscrollOverlay, 'show' | 'hide'>;
+  loadConfig?: typeof loadConfig;
+}
 
-  main() {
-    // Fallback-инъекция через chrome.scripting не должна дублировать
-    // слушателей и heartbeat — метка в DOM видна из всех миров.
-    if (document.documentElement.hasAttribute('data-dsb-content')) return;
-    document.documentElement.setAttribute('data-dsb-content', '');
+/**
+ * Инициализация content script.
+ *
+ * Вынесена из main(), чтобы тесты могли её вызвать: main() остаётся тонкой
+ * обёрткой и передаёт версию из manifest. Поведение в рантайме не меняется.
+ */
+export function runContentScript(options: ContentScriptRunOptions): void {
+  const overlay = options.overlay ?? defaultOverlay;
+  const readConfig = options.loadConfig ?? loadConfig;
+  const startInterval = options.setInterval ?? setInterval;
+
+  // Fallback-инъекция через chrome.scripting и повторная инъекция после обновления
+  // расширения не должны дублировать слушатели и heartbeat. Метка в DOM хранит версию:
+  // совпадение означает выход, иное значение означает, что артефакты старой версии
+  // снимаются и инициализация повторяется.
+  const version = options.version;
+    const marker = document.documentElement.getAttribute('data-dsb-content');
+    if (marker === version) return;
+    if (marker !== null) {
+      clearShortsHiding();
+      const stale = document.getElementById(HOST_ID);
+      if (stale) {
+        document.documentElement.setAttribute(RESET_FLAG_ATTR, '');
+        stale.remove();
+        queueMicrotask(() => document.documentElement.removeAttribute(RESET_FLAG_ATTR));
+      }
+    }
+    document.documentElement.setAttribute('data-dsb-content', version);
 
     sendTabState();
 
@@ -277,12 +336,12 @@ export default defineContentScript({
 
     // Heartbeat: восстанавливает связь после перезапуска service worker
     // и подстраховывает от пропущенных событий visibility/focus.
-    setInterval(sendTabState, 5000);
+    startInterval(sendTabState, 5000);
 
     // Начальное состояние CSS-скрытия Shorts: читаем конфиг один раз через
     // адаптер (ключи хранилища не дублируются) и применяем по общему предикату.
     // Дальше состояние приходит сообщениями dsb:shorts-hide от background.
-    void loadConfig()
+    void readConfig()
       .then((config) => setShortsHiding(shouldHideShorts(config, window.location.hostname)))
       .catch(() => {
         // Хранилище недоступно — оставляем страницу без скрытия.
@@ -306,5 +365,19 @@ export default defineContentScript({
         overlay.hide();
       }
     });
+}
+
+export default defineContentScript({
+  matches: [
+    '*://www.youtube.com/*',
+    '*://m.youtube.com/*',
+    '*://www.instagram.com/*',
+    '*://instagram.com/*',
+    '*://www.tiktok.com/*',
+    '*://tiktok.com/*',
+  ],
+  runAt: 'document_idle',
+  main() {
+    runContentScript({ version: chrome.runtime.getManifest().version });
   },
 });

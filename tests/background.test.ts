@@ -55,6 +55,7 @@ async function startBackground(action: 'close' | 'redirect' | 'warning', opts: {
   chrome.runtime.onUpdateAvailable = event();
   chrome.runtime.onMessage = event();
   chrome.runtime.onSuspend = event();
+  chrome.runtime.onInstalled = event();
   chrome.runtime.reload = vi.fn();
   chrome.permissions.onAdded = event();
   chrome.alarms = { create: vi.fn().mockResolvedValue(undefined), onAlarm: event() };
@@ -237,6 +238,7 @@ async function startShortsBackground(
   chrome.runtime.onUpdateAvailable = event();
   chrome.runtime.onMessage = event();
   chrome.runtime.onSuspend = event();
+  chrome.runtime.onInstalled = event();
   chrome.runtime.reload = vi.fn();
   chrome.permissions.onAdded = event();
   chrome.alarms = { create: vi.fn().mockResolvedValue(undefined), onAlarm: event() };
@@ -352,5 +354,64 @@ describe('background Shorts hiding broadcast', () => {
         { type: 'dsb:shorts-hide', enabled: true },
       );
     });
+  });
+});
+
+describe('background onInstalled: повторная инъекция после обновления', () => {
+  it('reason=update досылает content script во вкладки youtube', async () => {
+    const { chrome } = await startBackground('warning');
+    chrome.tabs.query.mockResolvedValue([{ id: 50 }]);
+    chrome.scripting.executeScript.mockClear();
+
+    chrome.runtime.onInstalled.emit({ reason: 'update' });
+
+    await vi.waitFor(() => expect(chrome.scripting.executeScript).toHaveBeenCalledWith({
+      target: { tabId: 50 },
+      files: ['content-scripts/content.js'],
+    }));
+  });
+
+  it('reason=install не инъецирует content script', async () => {
+    const { chrome } = await startBackground('warning');
+    chrome.tabs.query.mockResolvedValue([{ id: 50 }]);
+    chrome.scripting.executeScript.mockClear();
+
+    chrome.runtime.onInstalled.emit({ reason: 'install' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+  });
+
+  it('reason=chrome_update не инъецирует content script', async () => {
+    const { chrome } = await startBackground('warning');
+    chrome.tabs.query.mockResolvedValue([{ id: 50 }]);
+    chrome.scripting.executeScript.mockClear();
+
+    chrome.runtime.onInstalled.emit({ reason: 'chrome_update' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
+  });
+
+  it('reject executeScript в одной вкладке не ломает инъекцию в остальные и логируется', async () => {
+    const { chrome } = await startBackground('warning');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    chrome.tabs.query.mockResolvedValue([{ id: 60 }, { id: 61 }]);
+    chrome.scripting.executeScript.mockClear();
+    chrome.scripting.executeScript.mockImplementation((injection: any) =>
+      injection?.target?.tabId === 60
+        ? Promise.reject(new Error('No tab with id: 60'))
+        : Promise.resolve(undefined),
+    );
+
+    chrome.runtime.onInstalled.emit({ reason: 'update' });
+
+    await vi.waitFor(() => {
+      const injectedTabIds = chrome.scripting.executeScript.mock.calls.map((call: any[]) => call[0]?.target?.tabId);
+      expect(injectedTabIds).toContain(61);
+    });
+    // Промис инъекции не отклоняется, а причина отказа видна в консоли SW.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(warn).toHaveBeenCalled();
   });
 });

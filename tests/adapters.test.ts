@@ -6,7 +6,9 @@ import {
   sitePermissionPattern,
 } from '../adapters/permissions';
 import {
+  BUILTIN_CONTENT_SCRIPT_HOSTS,
   contentScriptIdForSite,
+  injectContentScriptIntoBuiltinTabs,
   injectContentScriptIntoTabsMatching,
   syncCustomContentScripts,
   unregisterAllCustomContentScripts,
@@ -235,5 +237,51 @@ describe('adapters/scripting', () => {
   it('contentScriptIdForSite строит уникальные id по id сайта', () => {
     expect(contentScriptIdForSite('a')).toBe('dsb-custom-a');
     expect(contentScriptIdForSite('a')).not.toBe(contentScriptIdForSite('b'));
+  });
+});
+
+describe('adapters/scripting повторная инъекция во встроенные вкладки', () => {
+  it('покрывает все хосты content script: youtube, instagram, tiktok (www и без)', () => {
+    // Список обязан совпадать с matches из манифеста, иначе после обновления
+    // скрипт не догрузится во вкладки пропущенного хоста.
+    expect([...BUILTIN_CONTENT_SCRIPT_HOSTS].sort()).toEqual([
+      'instagram.com',
+      'm.youtube.com',
+      'tiktok.com',
+      'www.instagram.com',
+      'www.tiktok.com',
+      'www.youtube.com',
+    ]);
+  });
+
+  it('запрашивает вкладки по каждому встроенному хосту', async () => {
+    const fake = installFakeChrome();
+    fake.tabs.query.mockResolvedValue([]);
+
+    await injectContentScriptIntoBuiltinTabs();
+
+    const patterns = fake.tabs.query.mock.calls.map((call: any[]) => call[0].url);
+    expect(patterns).toEqual(BUILTIN_CONTENT_SCRIPT_HOSTS.map((host) => `*://${host}/*`));
+    expect(patterns).toContain('*://www.instagram.com/*');
+    expect(patterns).toContain('*://tiktok.com/*');
+  });
+
+  it('инъецирует во вкладки youtube и глушит ошибку одной вкладки', async () => {
+    const fake = installFakeChrome();
+    fake.tabs.query.mockImplementation(({ url }: { url?: string }) =>
+      Promise.resolve(url?.includes('m.youtube') ? [{ id: 3 }] : [{ id: 1 }, { id: 2 }]),
+    );
+    fake.scripting.executeScript.mockImplementation(({ target }: { target: { tabId: number } }) =>
+      target.tabId === 1 ? Promise.reject(new Error('closed')) : Promise.resolve([]),
+    );
+
+    await expect(injectContentScriptIntoBuiltinTabs()).resolves.toBeUndefined();
+
+    const tabIds = fake.scripting.executeScript.mock.calls.map((call: any[]) => call[0].target.tabId);
+    expect(tabIds).toEqual([1, 2, 3]);
+    expect(fake.scripting.executeScript).toHaveBeenCalledWith({
+      target: { tabId: 2 },
+      files: ['content-scripts/content.js'],
+    });
   });
 });

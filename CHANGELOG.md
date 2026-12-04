@@ -3,6 +3,17 @@
 This file records user-visible changes for each application version. Entries are
 added under the version being prepared, before its version bump is committed.
 
+## [0.11.0]
+
+- After an extension update, pages that are already open receive the new content script without a manual reload. On `runtime.onInstalled` with `reason === 'update'` the background re-injects the script into existing tabs of the built-in hosts — YouTube, Instagram and TikTok, both `www` and bare domains (`BUILTIN_CONTENT_SCRIPT_HOSTS`). Pages are never reloaded, so their state is kept; a fresh install injects nothing because it has no open tabs.
+- The content script records its version in `data-dsb-content`. A tab that carries a different marker removes the previous Shorts style and overlay host and then initializes again; an identical marker exits immediately, so repeated injection stays idempotent and no listeners are duplicated.
+- The Shorts `<style>` tag is rewritten when its CSS differs from the current build instead of being skipped because an element with that id already exists, so updated hide rules reach a page that still holds the tag from the previous version.
+- Removing the previous overlay on a version change runs under the `data-dsb-resetting` flag. The orphaned watcher of the old script therefore does not treat the removal as tampering and does not show the false tamper question.
+- The heartbeat and the tamper event report return early when the extension context is invalidated (`chrome.runtime.id` is gone), so an orphaned script no longer throws every 5 seconds until the page is reloaded.
+- An `executeScript` failure for a single tab (closed tab, restricted page) is logged to the service-worker console and does not stop the loop over the remaining tabs.
+- `runContentScript()` is split out of the WXT `main()` wrapper, which now only passes the manifest version, so tests can drive initialization with injected `setInterval`, overlay and config loader.
+- Added tests for re-running with an identical marker, a changed marker, `reason === 'update'`, and a partial `executeScript` failure.
+
 ## [0.10.2]
 
 - Fix hiding of the Shorts shelf on YouTube search result pages. Live measurement on `/results?search_query=…` (Chromium): the page had 34 `/shorts/` links but no `ytd-reel-shelf-renderer`, `ytd-rich-shelf-renderer`, `ytd-rich-item-renderer` or `ytd-rich-section-renderer`. The shelf is a `grid-shelf-view-model` element whose heading (`h2.ytShelfHeaderLayoutTitle`, «Shorts») sits inside the shelf itself and which contains zero `/watch` links. The new rule `grid-shelf-view-model:has(a[href*="/shorts/"])` hides the shelf together with its heading while regular videos in the same section stay visible.
