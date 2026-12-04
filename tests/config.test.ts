@@ -308,6 +308,48 @@ describe('normalizeConfig', () => {
   });
 });
 
+describe('sessionResetMinutes', () => {
+  it('по умолчанию 10 минут', () => {
+    expect(getDefaultConfig().sessionResetMinutes).toBe(10);
+    expect(getDefaultConfig('en').sessionResetMinutes).toBe(10);
+  });
+
+  it('пустой объект нормализуется в 10', () => {
+    expect(normalizeConfig({}).sessionResetMinutes).toBe(10);
+  });
+
+  it('нормализация: -5 → 0, 5000 → 720, "15" → 15, NaN → 10', () => {
+    expect(normalizeConfig({ sessionResetMinutes: -5 }).sessionResetMinutes).toBe(0);
+    expect(normalizeConfig({ sessionResetMinutes: 5000 }).sessionResetMinutes).toBe(720);
+    expect(normalizeConfig({ sessionResetMinutes: '15' }).sessionResetMinutes).toBe(15);
+    expect(normalizeConfig({ sessionResetMinutes: Number.NaN }).sessionResetMinutes).toBe(10);
+  });
+
+  it('валидация отклоняет -1, 721, 1.5, NaN', () => {
+    for (const value of [-1, 721, 1.5, Number.NaN]) {
+      const config = getDefaultConfig();
+      config.sessionResetMinutes = value;
+      const errors = validateConfig(config);
+      expect(errors?.sessionResetMinutes).toBeTruthy();
+      expect(hasErrors(errors ?? {})).toBe(true);
+    }
+  });
+
+  it('валидация принимает границы 0 и 720', () => {
+    for (const value of [0, 720]) {
+      const config = getDefaultConfig();
+      config.sessionResetMinutes = value;
+      expect(validateConfig(config)).toBeNull();
+    }
+  });
+
+  it('текст ошибки локализуется', () => {
+    const config = getDefaultConfig('en');
+    config.sessionResetMinutes = 721;
+    expect(validateConfig(config)?.sessionResetMinutes).toMatch(/Session reset/);
+  });
+});
+
 describe('hideShorts', () => {
   it('по умолчанию включён', () => {
     expect(getDefaultConfig().hideShorts).toBe(true);

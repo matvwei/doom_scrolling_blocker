@@ -7,7 +7,7 @@ This file is a practical snapshot for AI agents. Mandatory workflow rules are in
 - Product: Doomscroll Blocker, Manifest V3 for Chrome and Edge.
 - Repository: `https://github.com/matvwei/doom_scrolling_blocker.git`.
 - Main branch: `main`; remote: `origin`.
-- Current application version: **0.11.0**.
+- Current application version: **0.12.0**.
 - Runtime dependencies: React 18 and React DOM 18.
 - Toolchain: WXT 0.21, TypeScript 5.9, Vite through WXT, Vitest 3, React Testing Library, Playwright.
 - No backend. Configuration and usage are local; the only external request is the public GitHub latest-release check from the popup.
@@ -25,7 +25,7 @@ This file is a practical snapshot for AI agents. Mandatory workflow rules are in
 
 ## Storage contracts
 
-- `dsb:config`: `ExtensionConfig` version 2, including `language`, `youtubeScope`, `hideShorts` (boolean, default `true`, enforced by the injected Shorts CSS), three built-in services, and `customSites`.
+- `dsb:config`: `ExtensionConfig` version 2, including `language`, `youtubeScope`, `hideShorts` (boolean, default `true`, enforced by the injected Shorts CSS), `sessionResetMinutes` (integer 0..720, default `10`; `0` disables the idle session reset until local midnight), three built-in services, and `customSites`.
 - `dsb:state`: `Record<targetId, ServiceState>`; target IDs are `youtube`, `instagram`, `tiktok`, or generated custom-site IDs.
 - `dsb:pendingConfig`: interrupted settings draft. It is freshness-sensitive and must never overwrite a newer config.
 - `dsb:achievements`: local achievement stats (`Achievements`), stored separately from config and state: `sites: Record<targetId, {blockedNavigations, overlayTampering}>` (max 200 entries), today's counters, and `streak: {current, best, lastConfirmedDay}`. Damaged values are normalized to safe counters.

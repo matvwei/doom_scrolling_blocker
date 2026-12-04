@@ -6,6 +6,7 @@ import {
 import {
   emptyServiceState,
   rehydrateServiceState,
+  SESSION_RESET_AFTER_MS,
   type ServiceState,
 } from '../core/limits';
 import { SERVICE_IDS } from '../core/services';
@@ -142,12 +143,13 @@ async function loadRawState(): Promise<Record<string, Partial<ServiceState>>> {
 export async function loadState(
   now: Date | number = new Date(),
   knownTargets?: readonly string[],
+  resetAfterMs: number = SESSION_RESET_AFTER_MS,
 ): Promise<StoredState> {
   const raw = await loadRawState();
   const ids = knownTargets ?? [...SERVICE_IDS, ...Object.keys(raw)];
   const result: StoredState = {};
   for (const id of ids) {
-    result[id] = rehydrateServiceState(raw[id], now);
+    result[id] = rehydrateServiceState(raw[id], now, resetAfterMs);
   }
   return result;
 }

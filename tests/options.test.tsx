@@ -187,6 +187,47 @@ describe('Options page: встроенные сервисы', () => {
   });
 });
 
+describe('Options page: сброс сессии', () => {
+  it('поле сброса сессии стоит первой карточкой, сохраняет 0', async () => {
+    const fake = installFakeChrome();
+    const user = userEvent.setup();
+
+    render(<OptionsApp />);
+
+    await screen.findByRole('heading', { name: 'Настройки Doomscroll Blocker' });
+
+    const field = screen.getByLabelText(/Сброс сессии после бездействия/);
+    const firstCard = field.closest('section') as HTMLElement;
+    expect(firstCard.parentElement?.firstElementChild).toBe(firstCard);
+    expect(field).toHaveValue(10);
+
+    await user.clear(field);
+    await user.type(field, '0');
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    expect(await screen.findByText('Сохранено')).toBeInTheDocument();
+    const saved = fake.data.get(CONFIG_KEY) as ReturnType<typeof getDefaultConfig>;
+    expect(saved.sessionResetMinutes).toBe(0);
+  });
+
+  it('значение вне диапазона показывает ошибку и не сохраняет', async () => {
+    const fake = installFakeChrome();
+    const user = userEvent.setup();
+
+    render(<OptionsApp />);
+
+    await screen.findByRole('heading', { name: 'Настройки Doomscroll Blocker' });
+
+    const field = screen.getByLabelText(/Сброс сессии после бездействия/);
+    await user.clear(field);
+    await user.type(field, '9999');
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    expect(await screen.findByText(/Сброс сессии: целое число/)).toBeInTheDocument();
+    expect(fake.data.has(CONFIG_KEY)).toBe(false);
+  });
+});
+
 describe('Options page: пользовательские сайты', () => {
   async function addSite(user: ReturnType<typeof userEvent.setup>, name: string, url: string) {
     await user.type(await screen.findByLabelText('Название нового сайта'), name);

@@ -1,6 +1,6 @@
 # Спецификация: Doomscroll Blocker
 
-Версия приложения: **0.11.0**. Репозиторий: `matvwei/doom_scrolling_blocker`, ветка `main`.
+Версия приложения: **0.12.0**. Репозиторий: `matvwei/doom_scrolling_blocker`, ветка `main`.
 Обязательные правила разработки и работы ИИ: `AGENTS.md`; практическая карта модулей:
 `docs/AI_CONTEXT.md`; краткие правила Copilot: `.github/copilot-instructions.md`.
 
@@ -63,6 +63,7 @@ interface ExtensionConfig {
   language: 'ru' | 'en';               // default: 'ru'; сохраняется и нормализуется
   youtubeScope: 'shorts' | 'all';      // default: 'shorts'
   hideShorts: boolean;                 // default: true; CSS-скрытие Shorts, см. §7a
+  sessionResetMinutes: number;         // default: 10, целое 0..720; 0 — не сбрасывать сессию по бездействию
   services: Record<ServiceId, ServiceConfig>;   // youtube | instagram | tiktok
   customSites: CustomSiteConfig[];
 }
@@ -197,8 +198,11 @@ interface CustomSiteConfig extends ServiceConfig {
   background через heartbeat раз в 5 с и по событиям `visibilitychange`/`focus`/`blur`).
 - Дважды время не считается: за цель начисляется не более одного «тика» за
   секунду независимо от числа открытых вкладок.
-- **Сессия** сбрасывается после 10 минут вне отслеживаемых страниц или
-  неактивности (`SESSION_RESET_AFTER_MS`). Дневной счётчик при этом сохраняется.
+- **Сессия** сбрасывается после настроенного времени вне отслеживаемых страниц
+  или неактивности — глобальная настройка `sessionResetMinutes` (целое 0..720,
+  по умолчанию 10 минут) через `sessionResetThresholdMs()`. Значение `0`
+  отключает сброс по бездействию: счётчик сессии живёт до локальной полуночи.
+  Дневной счётчик при сбросе сессии сохраняется.
 - **Дневной лимит** сбрасывается в локальную полночь (ключ дня `YYYY-MM-DD`
   локального времени). Смена дня обнуляет и сессию.
 - Оба лимита работают одновременно; причина блокировки — приоритетно `session`,
@@ -371,7 +375,7 @@ interface CustomSiteConfig extends ServiceConfig {
   custom-сайты. Счётчики не привязаны к версии конфигурации и не теряются при
   миграции. Background при загрузке отбрасывает ключи состояния целей, которых
   нет в конфигурации (usage удалённых сайтов исчезает), пересчитывает смену дня
-  и 10-минутный сброс сессии.
+  и сброс сессии по настроенному `sessionResetMinutes` (0 — сброс только по смене дня).
 - `dsb:pendingConfig` — черновик `ExtensionConfig`, записанный до нативного
   prompt разрешений (popup закрывается на запросе доступа). Достраивается
   background'ом по `permissions.onAdded` либо при повторном открытии настроек;

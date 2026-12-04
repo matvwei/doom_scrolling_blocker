@@ -3,6 +3,7 @@ import './settings.css';
 import {
   getDefaultConfig,
   getDefaultServiceConfig,
+  LIMITS,
   validateConfig,
   type ConfigErrors,
   type CustomSiteConfig,
@@ -47,6 +48,8 @@ interface CustomSiteForm extends ServiceForm {
 interface FormState {
   youtubeScope: YouTubeScope;
   hideShorts: boolean;
+  /** Глобальная настройка сброса сессии — строковая форма, как у лимитов. */
+  sessionResetMinutes: string;
   services: Record<ServiceId, ServiceForm>;
   customSites: CustomSiteForm[];
 }
@@ -86,6 +89,7 @@ function toForm(config: ExtensionConfig): FormState {
   return {
     youtubeScope: config.youtubeScope,
     hideShorts: config.hideShorts,
+    sessionResetMinutes: String(config.sessionResetMinutes),
     services,
     customSites: config.customSites.map((site) => ({
       id: site.id,
@@ -100,6 +104,10 @@ function fromForm(form: FormState, language: Language): ExtensionConfig {
   const config = getDefaultConfig(language);
   config.youtubeScope = form.youtubeScope;
   config.hideShorts = form.hideShorts;
+  // Пустая строка не должна молча превращаться в 0: NaN провалит валидацию.
+  config.sessionResetMinutes = form.sessionResetMinutes.trim() === ''
+    ? Number.NaN
+    : Number(form.sessionResetMinutes);
   for (const id of SERVICE_IDS) {
     const service = form.services[id];
     config.services[id] = {
@@ -458,6 +466,27 @@ export default function SettingsApp({ compact = false, onBack }: SettingsAppProp
       <LanguageSwitcher id="settings-language" language={language} onChange={handleLanguageChange} />
 
       <div className="options__cards">
+        <section className="card">
+          <h2 className="card__title">{t('sessionResetTitle')}</h2>
+          <div className="field">
+            <label htmlFor="sessionResetMinutes">{t('sessionResetLabel')}</label>
+            <input
+              id="sessionResetMinutes"
+              type="number"
+              min={LIMITS.sessionResetMin}
+              max={LIMITS.sessionResetMax}
+              value={form.sessionResetMinutes}
+              onChange={(event) => {
+                setForm({ ...form, sessionResetMinutes: event.target.value });
+                setSaveStatus('idle');
+              }}
+            />
+            <p className="field__hint">{t('sessionResetHint')}</p>
+            {errors.sessionResetMinutes ? (
+              <div className="field__error">{errors.sessionResetMinutes}</div>
+            ) : null}
+          </div>
+        </section>
         {SERVICE_IDS.map((id) => {
           const service = form.services[id];
           return (
