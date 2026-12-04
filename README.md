@@ -93,7 +93,7 @@ The normal path to `main` is: run local checks → open a pull request → wait 
 ## Tests
 
 ```bash
-npm test             # Unit tests: Vitest + React Testing Library (197 tests)
+npm test             # Unit tests: Vitest + React Testing Library (270 tests)
 npm run compile      # Type checking without emitting files (tsc --noEmit)
 npm run build        # Production build must pass
 npm run build:edge   # Edge build

@@ -83,10 +83,10 @@ This file is a practical snapshot for AI agents. Mandatory workflow rules are in
 
 ## Test snapshot
 
-At version 0.8.0 the verified baseline is:
+At version 0.12.0 the verified baseline is:
 
-- **197 unit/component tests** across 14 test files.
-- **131 E2E assertions** across 25 scenarios.
+- **270 unit/component tests** across 16 test files.
+- **136 E2E assertions** across 26 scenarios.
 - TypeScript, Chrome production build, and Edge production build.
 - `.github/workflows/ci.yml` runs `npm ci`, installs Playwright Chromium with Linux dependencies on the ephemeral GitHub Actions runner, then runs headed browser E2E via Xvfb alongside unit tests, type-check, Chrome/Edge builds, and E2E. Chromium is test-only and never enters extension output; this repository has no Docker build/test configuration.
 
