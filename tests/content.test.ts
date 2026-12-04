@@ -2,11 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DoomscrollOverlay,
+  RESET_FLAG_ATTR,
   SHORTS_STYLE_ID,
   applyShortsHiding,
   clearShortsHiding,
+  runContentScript,
+  sendTabState,
   setShortsHiding,
 } from '../entrypoints/content';
+import { getDefaultConfig } from '../core/config';
 import { playWarningSound } from '../core/warningSound';
 
 vi.mock('../core/warningSound', () => ({ playWarningSound: vi.fn() }));
@@ -155,5 +159,158 @@ describe('CSS-скрытие элементов Shorts', () => {
 
     expect(document.getElementById('youtube-own-style')).not.toBeNull();
     foreign.remove();
+  });
+});
+
+describe('applyShortsHiding при обновлении расширения', () => {
+  beforeEach(() => clearShortsHiding());
+  afterEach(() => clearShortsHiding());
+
+  it('перезаписывает устаревший CSS прошлой версии и не создаёт второй тег', () => {
+    const stale = document.createElement('style');
+    stale.id = SHORTS_STYLE_ID;
+    stale.textContent = 'ytd-reel-shelf-renderer { display: block; }';
+    document.head.appendChild(stale);
+
+    applyShortsHiding();
+
+    const tags = document.querySelectorAll(`style#${SHORTS_STYLE_ID}`);
+    expect(tags).toHaveLength(1);
+    expect(tags[0]?.textContent).toContain('ytd-reel-shelf-renderer { display: none !important; }');
+  });
+});
+
+describe('runContentScript: повторная инъекция и маркер версии', () => {
+  const HOST_ID = 'dsb-overlay-host';
+  const MARKER = 'data-dsb-content';
+  const config = getDefaultConfig();
+
+  // null означает инвалидированный контекст (id отсутствует): null выбран
+  // вместо undefined, потому что undefined включил бы значение по умолчанию.
+  function stubChrome(runtimeId: string | null = 'test-extension-id') {
+    const sendMessage = vi.fn((_message: unknown) => Promise.resolve());
+    const addListener = vi.fn();
+    vi.stubGlobal('chrome', {
+      runtime: {
+        id: runtimeId ?? undefined,
+        sendMessage,
+        onMessage: { addListener },
+        getManifest: () => ({ version: '0.11.0' }),
+      },
+    });
+    return { sendMessage, addListener };
+  }
+
+  function run(
+    version: string,
+    setIntervalImpl: (handler: () => void, timeout: number) => unknown,
+    overlay?: Pick<DoomscrollOverlay, 'show' | 'hide'>,
+  ): void {
+    runContentScript({
+      version,
+      setInterval: setIntervalImpl,
+      overlay: overlay ?? { show: vi.fn(), hide: vi.fn() },
+      loadConfig: () => Promise.resolve(config),
+    });
+  }
+
+  beforeEach(() => {
+    document.documentElement.removeAttribute(MARKER);
+    document.documentElement.removeAttribute(RESET_FLAG_ATTR);
+    document.getElementById(HOST_ID)?.remove();
+    clearShortsHiding();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    clearShortsHiding();
+    document.getElementById(HOST_ID)?.remove();
+    document.documentElement.removeAttribute(MARKER);
+    document.documentElement.removeAttribute(RESET_FLAG_ATTR);
+  });
+
+  it('(a) тот же маркер не создаёт второй style-тег, второй host и второй setInterval', () => {
+    stubChrome();
+
+    // Артефакты уже текущей версии: маркер совпадает, style и host на месте.
+    document.documentElement.setAttribute(MARKER, '0.11.0');
+    applyShortsHiding();
+    const overlay = new DoomscrollOverlay();
+    overlay.show(payload);
+    const host = document.getElementById(HOST_ID);
+    const style = document.getElementById(SHORTS_STYLE_ID);
+    expect(host).not.toBeNull();
+    expect(style).not.toBeNull();
+
+    const setIntervalSpy = vi.fn(() => 1);
+    run('0.11.0', setIntervalSpy, overlay);
+    // Маркер уже текущей версии — повторный запуск обязан выйти сразу.
+    run('0.11.0', setIntervalSpy, overlay);
+
+    expect(setIntervalSpy).not.toHaveBeenCalled();
+    expect(document.querySelectorAll(`style#${SHORTS_STYLE_ID}`)).toHaveLength(1);
+    expect(document.querySelectorAll(`#${HOST_ID}`)).toHaveLength(1);
+    expect(document.getElementById(HOST_ID)).toBe(host);
+    expect(document.documentElement.getAttribute(MARKER)).toBe('0.11.0');
+
+    overlay.hide();
+  });
+
+  it('(b) другой маркер снимает устаревший style и прежний host и обновляет маркер', async () => {
+    stubChrome();
+    document.documentElement.setAttribute(MARKER, '0.10.0');
+
+    const staleStyle = document.createElement('style');
+    staleStyle.id = SHORTS_STYLE_ID;
+    staleStyle.setAttribute('data-dsb-owned', '');
+    staleStyle.textContent = 'ytd-reel-shelf-renderer { display: block; }';
+    document.head.appendChild(staleStyle);
+
+    const staleHost = document.createElement('div');
+    staleHost.id = HOST_ID;
+    document.documentElement.appendChild(staleHost);
+
+    const setIntervalSpy = vi.fn(() => 1);
+    run('0.11.0', setIntervalSpy);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(document.documentElement.getAttribute(MARKER)).toBe('0.11.0');
+    expect(document.getElementById(SHORTS_STYLE_ID)).toBeNull();
+    expect(document.getElementById(HOST_ID)).toBeNull();
+    expect(setIntervalSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('(c) sendTabState выходит без отправки при chrome.runtime.id === undefined', () => {
+    // null, а не undefined: undefined включил бы значение по умолчанию.
+    const { sendMessage } = stubChrome(null);
+
+    expect(() => sendTabState()).not.toThrow();
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('(d) смена маркера не вызывает confirm и не считается tamper-событием', async () => {
+    const { sendMessage } = stubChrome();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+
+    const overlay = new DoomscrollOverlay();
+    overlay.show({ ...payload, targetId: 'youtube' });
+    const oldHost = document.getElementById(HOST_ID);
+    expect(oldHost).not.toBeNull();
+
+    document.documentElement.setAttribute(MARKER, '0.10.0');
+    run('0.11.0', vi.fn(() => 1), overlay);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(confirm).not.toHaveBeenCalled();
+    const tamperEvents = sendMessage.mock.calls.filter(
+      (call) => (call[0] as { event?: string } | undefined)?.event === 'overlay-tamper',
+    );
+    expect(tamperEvents).toHaveLength(0);
+    // Орфан-наблюдатель не «восстановил» снесённый host.
+    expect(document.getElementById(HOST_ID)).toBeNull();
+    expect(document.documentElement.hasAttribute(RESET_FLAG_ATTR)).toBe(false);
+
+    overlay.hide();
   });
 });

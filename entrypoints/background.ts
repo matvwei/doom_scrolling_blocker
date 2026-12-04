@@ -29,6 +29,7 @@ import { CONFIG_KEY, clearPendingConfig, loadConfig, loadState, saveState, type 
 import { tryResumePendingConfig } from '../adapters/pendingResume';
 import {
   CONTENT_SCRIPT_FILE,
+  injectContentScriptIntoBuiltinTabs,
   injectContentScriptIntoTabsMatching,
   syncCustomContentScripts,
 } from '../adapters/scripting';
@@ -84,6 +85,18 @@ function logAchievementsSaveError(error: unknown): void {
 
 export default defineBackground(() => {
   chrome.runtime.onUpdateAvailable.addListener(() => chrome.runtime.reload());
+
+  // Обновление расширения не перезагружает открытые страницы: старый content script
+  // остаётся орфаном. Досылаем свежий во вкладки встроенных сервисов. Установка
+  // с нуля вкладок не имеет, поэтому вызов только при reason === 'update'.
+  chrome.runtime.onInstalled.addListener((details) => {
+    if (details.reason !== 'update') return;
+    // Ошибка досылки скрипта не должна теряться: вкладки уже открыты, и без
+    // записи в консоли причину «скрипт не пришёл» не восстановить.
+    void injectContentScriptIntoBuiltinTabs().catch((error) => {
+      console.warn('[dsb] не удалось дослать content script после обновления', error);
+    });
+  });
 
   const tabs = new Map<number, TabInfo>();
   let config: ExtensionConfig = getDefaultConfig();

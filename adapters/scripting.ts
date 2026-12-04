@@ -39,6 +39,22 @@ interface TabsApi {
   sendMessage(tabId: number, message: unknown): Promise<unknown>;
 }
 
+/**
+ * Хосты встроенных сервисов, на которых статически объявлен content script.
+ *
+ * Список обязан совпадать с matches content script из манифеста сборки
+ * (`*://<host>/*`): иначе после обновления расширения скрипт не догрузится
+ * во вкладки пропущенного хоста. Сейчас это YouTube, Instagram и TikTok.
+ */
+export const BUILTIN_CONTENT_SCRIPT_HOSTS: readonly string[] = [
+  'www.youtube.com',
+  'm.youtube.com',
+  'instagram.com',
+  'www.instagram.com',
+  'tiktok.com',
+  'www.tiktok.com',
+];
+
 function getChromeApis(): { scripting?: ScriptingApi; tabs?: TabsApi } {
   return (globalThis as { chrome?: { scripting?: ScriptingApi; tabs?: TabsApi } }).chrome ?? {};
 }
@@ -183,6 +199,47 @@ export async function injectContentScriptIntoTabsMatching(
       await scripting
         .executeScript({ target: { tabId }, files: [CONTENT_SCRIPT_FILE] })
         .catch(() => false);
+    }
+  }
+}
+
+/** Паттерн запроса вкладок для хоста content script. */
+function tabPatternForHost(host: string): string {
+  return '*://' + host + '/*';
+}
+
+/**
+ * Повторная инъекция content script во все уже открытые вкладки встроенных хостов.
+ *
+ * Зачем: при обновлении расширения Chrome перезапускает расширение, но не
+ * перезагружает страницы. Старый content script остаётся орфаном, а декларативный
+ * скрипт новой версии не приходит до навигации. chrome.tabs.reload намеренно не
+ * используется, чтобы не терять состояние страницы.
+ *
+ * Повторный запуск безопасен: content script сам проверяет метку версии в DOM.
+ * Ошибки по отдельным вкладкам (закрытая вкладка, запрещённая страница) глушатся,
+ * остальные вкладки обрабатываются.
+ */
+export async function injectContentScriptIntoBuiltinTabs(): Promise<void> {
+  const { scripting, tabs } = getChromeApis();
+  if (!scripting || typeof scripting.executeScript !== 'function') return;
+  if (!tabs || typeof tabs.query !== 'function') return;
+
+  const seenTabIds = new Set<number>();
+  for (const host of BUILTIN_CONTENT_SCRIPT_HOSTS) {
+    const matchedTabs = await tabs.query({ url: tabPatternForHost(host) }).catch(() => []);
+    for (const tab of matchedTabs) {
+      const tabId = tab.id;
+      if (tabId === undefined || seenTabIds.has(tabId)) continue;
+      seenTabIds.add(tabId);
+      // Закрытая вкладка или запрещённая страница не должны останавливать обход,
+      // но причина отказа обязана попасть в консоль service worker.
+      await scripting
+        .executeScript({ target: { tabId }, files: [CONTENT_SCRIPT_FILE] })
+        .catch((error: unknown) => {
+          console.warn('[dsb] не удалось дослать content script во вкладку', tabId, error);
+          return false;
+        });
     }
   }
 }

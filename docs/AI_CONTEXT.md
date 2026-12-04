@@ -7,7 +7,7 @@ This file is a practical snapshot for AI agents. Mandatory workflow rules are in
 - Product: Doomscroll Blocker, Manifest V3 for Chrome and Edge.
 - Repository: `https://github.com/matvwei/doom_scrolling_blocker.git`.
 - Main branch: `main`; remote: `origin`.
-- Current application version: **0.8.0**.
+- Current application version: **0.11.0**.
 - Runtime dependencies: React 18 and React DOM 18.
 - Toolchain: WXT 0.21, TypeScript 5.9, Vite through WXT, Vitest 3, React Testing Library, Playwright.
 - No backend. Configuration and usage are local; the only external request is the public GitHub latest-release check from the popup.
@@ -51,15 +51,15 @@ This file is a practical snapshot for AI agents. Mandatory workflow rules are in
 | `adapters/storage.ts` | Serialized local storage, config/state/draft operations |
 | `adapters/pendingResume.ts` | Strict pending-draft validation and safe resume |
 | `adapters/permissions.ts` | Optional host permission requests/checks/cleanup |
-| `adapters/scripting.ts` | Dynamic custom content scripts and already-open tabs |
+| `adapters/scripting.ts` | Dynamic custom content scripts and already-open tabs; `injectContentScriptIntoBuiltinTabs()` re-injects on extension update using `BUILTIN_CONTENT_SCRIPT_HOSTS` (YouTube, Instagram, TikTok — www and bare hosts) |
 | `adapters/updates.ts` | Manifest version and `runtime.requestUpdateCheck()` |
 | `components/AchievementsView.tsx` | Popup achievements screen: Today / All time / By site views, streaks, milestones |
 | `components/SettingsApp.tsx` | Shared settings, validation, permissions, language switching |
 | `components/LanguageSwitcher.tsx` | Shared RU/EN selector |
 | `hooks/useExtensionData.ts` | Reactive config/state and config save |
 | `hooks/useUpdates.ts` | Combined browser/GitHub update state |
-| `entrypoints/background.ts` | Tabs, focus, ticking, enforcement, reconciliation, updates |
-| `entrypoints/content.ts` | Heartbeat, SPA signals, overlay, sound, tamper recovery |
+| `entrypoints/background.ts` | Tabs, focus, ticking, enforcement, reconciliation, updates; `onInstalled(reason='update')` re-injects the content script into open built-in tabs (no `tabs.reload`) |
+| `entrypoints/content.ts` | Heartbeat, SPA signals, overlay, sound, tamper recovery; exported `runContentScript()` with injectable deps, `data-dsb-content` version marker for idempotent re-run, `data-dsb-resetting` flag so the orphan observer ignores planned host teardown, heartbeat guard when `chrome.runtime.id` is gone |
 | `entrypoints/popup/App.tsx` | Dashboard, version/update UI, language selector, settings view |
 | `entrypoints/options/App.tsx` | Full settings fallback |
 | `wxt.config.ts` | Manifest permissions, hosts, E2E-only origin/output |
