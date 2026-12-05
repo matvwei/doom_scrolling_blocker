@@ -3,6 +3,14 @@
 This file records user-visible changes for each application version. Entries are
 added under the version being prepared, before its version bump is committed.
 
+## [0.12.0]
+
+- New global setting `sessionResetMinutes`: the session counter now resets after a configurable idle period instead of the hardcoded 10 minutes. The value is a whole number from `0` to `720` minutes (default `10`); `0` disables the idle reset so the session counter lives until local midnight. The settings page shows the field in a dedicated card above the per-service cards, with an inline validation error for values outside the allowed range. RU/EN strings were added for the card title, the field label, the hint and the validation error.
+- The reset threshold is applied through `sessionResetThresholdMs()`; `rehydrateServiceState` and `tickServiceState` accept a `resetAfterMs` parameter. A `0` threshold keeps the session counter across inactivity, while the day change reset and the daily counter are unaffected.
+- Existing configurations are normalized to the default `10` without a storage migration: the new field is added by `normalizeConfig` and `config.version` stays `2`. A damaged value is clamped to the `0..720` range, and a non-numeric value falls back to `10`.
+- The background passes the configured threshold on restore and on every tick, so a changed value takes effect without reloading the extension.
+- Test suite: 272 unit/component tests (Vitest) and 141 end-to-end assertions across 26 scenarios (Playwright) pass on the final state.
+
 ## [0.11.0]
 
 - After an extension update, pages that are already open receive the new content script without a manual reload. On `runtime.onInstalled` with `reason === 'update'` the background re-injects the script into existing tabs of the built-in hosts — YouTube, Instagram and TikTok, both `www` and bare domains (`BUILTIN_CONTENT_SCRIPT_HOSTS`). Pages are never reloaded, so their state is kept; a fresh install injects nothing because it has no open tabs.

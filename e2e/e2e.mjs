@@ -76,6 +76,7 @@ function baseConfig() {
     version: 2,
     language: 'ru',
     youtubeScope: 'shorts',
+    sessionResetMinutes: 10,
     services: {
       youtube: defaultService(),
       instagram: defaultService(),
@@ -433,6 +434,56 @@ async function main() {
       [CONFIG_KEY],
     );
     check('лимит TikTok (9 минут) виден в background сразу после сохранения', persisted === 9);
+
+    // Настройка сброса сессии по бездействию: карточка первая, 0 сохраняется,
+    // значение вне диапазона отклоняется и не пишется в хранилище.
+    const firstCardTitle = await optionsPage
+      .locator('.options__cards section .card__title')
+      .first()
+      .textContent();
+    check(
+      'карточка сброса сессии — первая в .options__cards',
+      firstCardTitle?.trim() === 'Сброс сессии по бездействию',
+    );
+
+    const readStoredSessionReset = () =>
+      worker.evaluate(
+        ([key]) => chrome.storage.local.get(key).then((d) => d[key]?.sessionResetMinutes),
+        [CONFIG_KEY],
+      );
+
+    const sessionResetField = optionsPage.getByLabel(/Сброс сессии после бездействия/);
+    await sessionResetField.fill('0');
+    await optionsPage.getByRole('button', { name: 'Сохранить' }).click();
+    await optionsPage
+      .getByText('Сохранено')
+      .waitFor({ state: 'visible', timeout: 5000 })
+      .catch(() => {});
+    check('sessionResetMinutes=0 сохранён в config', (await readStoredSessionReset()) === 0);
+
+    await sessionResetField.fill('9999');
+    await optionsPage.getByRole('button', { name: 'Сохранить' }).click();
+    await optionsPage
+      .getByText(/Сброс сессии: целое число/)
+      .waitFor({ state: 'visible', timeout: 5000 })
+      .catch(() => {});
+    check(
+      'значение вне диапазона показывает ошибку сброса сессии',
+      await optionsPage.getByText(/Сброс сессии: целое число/).isVisible(),
+    );
+    check(
+      'невалидный sessionResetMinutes не меняет config',
+      (await readStoredSessionReset()) === 0,
+    );
+
+    // Возвращаем дефолт, чтобы не влиять на последующие сценарии.
+    await sessionResetField.fill('10');
+    await optionsPage.getByRole('button', { name: 'Сохранить' }).click();
+    await optionsPage
+      .getByText('Сохранено')
+      .waitFor({ state: 'visible', timeout: 5000 })
+      .catch(() => {});
+    check('sessionResetMinutes возвращён к 10', (await readStoredSessionReset()) === 10);
     await optionsPage.close();
 
     console.log('\nСценарий 5: popup — dashboard, настройки внутри popup, custom add/save, layout');
@@ -444,15 +495,15 @@ async function main() {
       'https://api.github.com/repos/matvwei/doom_scrolling_blocker/releases/latest',
       (route) => route.fulfill({
         contentType: 'application/json',
-        body: JSON.stringify({ tag_name: 'v0.11.1' }),
+        body: JSON.stringify({ tag_name: 'v0.12.1' }),
       }),
     );
     await popupPage.goto(`chrome-extension://${extensionId}/popup.html`);
-    await popupPage.getByText('Доступна версия 0.11.1').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
-    check('popup показывает текущую версию из manifest', await popupPage.getByText('v0.11.0').isVisible());
+    await popupPage.getByText('Доступна версия 0.12.1').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+    check('popup показывает текущую версию из manifest', await popupPage.getByText('v0.12.0').isVisible());
     check(
       'popup показывает доступную версию GitHub',
-      await popupPage.getByText('Доступна версия 0.11.1').isVisible(),
+      await popupPage.getByText('Доступна версия 0.12.1').isVisible(),
     );
     check(
       'кнопка обновления ведёт к последнему релизу GitHub',
@@ -510,7 +561,7 @@ async function main() {
     );
     check(
       'английский popup показывает обновление на выбранном языке',
-      await popupPage.getByText('Version 0.11.1 is available').isVisible(),
+      await popupPage.getByText('Version 0.12.1 is available').isVisible(),
     );
     check('выбранный язык сохраняется', (await readStoredConfig())?.language === 'en');
     await checkGeometry(check, 'popup dashboard EN: геометрия без overflow', popupPage);

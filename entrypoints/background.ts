@@ -8,6 +8,7 @@ import {
   emptyServiceState,
   getExceeded,
   reasonLabel,
+  sessionResetThresholdMs,
   tickServiceState,
   type LimitReason,
   type ServiceState,
@@ -433,6 +434,7 @@ export default defineBackground(() => {
           anyTabOpen: anyOpen.get(target) ?? false,
         },
         now,
+        sessionResetThresholdMs(config.sessionResetMinutes),
       );
       tracking[target] = result.state;
       if (result.state !== previous) changed = true;
@@ -551,10 +553,14 @@ export default defineBackground(() => {
     initStarted = true;
 
     config = await loadConfig();
-    tracking = await loadState(new Date(), [
-      ...Object.keys(config.services),
-      ...config.customSites.map((site) => site.id),
-    ]);
+    tracking = await loadState(
+      new Date(),
+      [
+        ...Object.keys(config.services),
+        ...config.customSites.map((site) => site.id),
+      ],
+      sessionResetThresholdMs(config.sessionResetMinutes),
+    );
     achievements = await loadAchievements();
 
     const [allTabs, allWindows] = await Promise.all([

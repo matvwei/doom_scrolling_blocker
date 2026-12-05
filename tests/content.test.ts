@@ -195,7 +195,7 @@ describe('runContentScript: повторная инъекция и маркер 
         id: runtimeId ?? undefined,
         sendMessage,
         onMessage: { addListener },
-        getManifest: () => ({ version: '0.11.0' }),
+        getManifest: () => ({ version: '0.12.0' }),
       },
     });
     return { sendMessage, addListener };
@@ -234,7 +234,7 @@ describe('runContentScript: повторная инъекция и маркер 
     stubChrome();
 
     // Артефакты уже текущей версии: маркер совпадает, style и host на месте.
-    document.documentElement.setAttribute(MARKER, '0.11.0');
+    document.documentElement.setAttribute(MARKER, '0.12.0');
     applyShortsHiding();
     const overlay = new DoomscrollOverlay();
     overlay.show(payload);
@@ -244,15 +244,15 @@ describe('runContentScript: повторная инъекция и маркер 
     expect(style).not.toBeNull();
 
     const setIntervalSpy = vi.fn(() => 1);
-    run('0.11.0', setIntervalSpy, overlay);
+    run('0.12.0', setIntervalSpy, overlay);
     // Маркер уже текущей версии — повторный запуск обязан выйти сразу.
-    run('0.11.0', setIntervalSpy, overlay);
+    run('0.12.0', setIntervalSpy, overlay);
 
     expect(setIntervalSpy).not.toHaveBeenCalled();
     expect(document.querySelectorAll(`style#${SHORTS_STYLE_ID}`)).toHaveLength(1);
     expect(document.querySelectorAll(`#${HOST_ID}`)).toHaveLength(1);
     expect(document.getElementById(HOST_ID)).toBe(host);
-    expect(document.documentElement.getAttribute(MARKER)).toBe('0.11.0');
+    expect(document.documentElement.getAttribute(MARKER)).toBe('0.12.0');
 
     overlay.hide();
   });
@@ -272,10 +272,10 @@ describe('runContentScript: повторная инъекция и маркер 
     document.documentElement.appendChild(staleHost);
 
     const setIntervalSpy = vi.fn(() => 1);
-    run('0.11.0', setIntervalSpy);
+    run('0.12.0', setIntervalSpy);
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(document.documentElement.getAttribute(MARKER)).toBe('0.11.0');
+    expect(document.documentElement.getAttribute(MARKER)).toBe('0.12.0');
     expect(document.getElementById(SHORTS_STYLE_ID)).toBeNull();
     expect(document.getElementById(HOST_ID)).toBeNull();
     expect(setIntervalSpy).toHaveBeenCalledTimes(1);
@@ -299,7 +299,7 @@ describe('runContentScript: повторная инъекция и маркер 
     expect(oldHost).not.toBeNull();
 
     document.documentElement.setAttribute(MARKER, '0.10.0');
-    run('0.11.0', vi.fn(() => 1), overlay);
+    run('0.12.0', vi.fn(() => 1), overlay);
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(confirm).not.toHaveBeenCalled();

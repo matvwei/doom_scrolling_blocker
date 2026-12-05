@@ -66,7 +66,7 @@ export function installFakeChrome(initial: Record<string, unknown> = {}): FakeCh
     },
     runtime: {
       id: 'fake-extension-id',
-      getManifest: vi.fn(() => ({ name: 'Doomscroll Blocker', version: '0.11.0', manifest_version: 3 })),
+      getManifest: vi.fn(() => ({ name: 'Doomscroll Blocker', version: '0.12.0', manifest_version: 3 })),
       openOptionsPage: vi.fn(() => Promise.resolve()),
       requestUpdateCheck: vi.fn(() => Promise.resolve({ status: 'no_update' })),
     },

@@ -278,4 +278,31 @@ describe('adapters/pendingResume', () => {
     expect(fake.data.get(CONFIG_KEY)).toEqual(getDefaultConfig()); // свежий config цел
     expect(fake.data.has(PENDING_CONFIG_KEY)).toBe(false);
   });
+
+  it('черновик без sessionResetMinutes (сохранён до появления поля) не восстанавливается и очищается', async () => {
+    const draftWithoutField = draftWithSite() as unknown as Record<string, unknown>;
+    delete draftWithoutField.sessionResetMinutes;
+    const current = getDefaultConfig();
+    current.services.youtube.sessionLimitMinutes = 20;
+    const fake = installFakeChrome({ [CONFIG_KEY]: current, [PENDING_CONFIG_KEY]: draftWithoutField });
+
+    expect(isResumablePendingConfig(draftWithoutField)).toBe(false);
+    expect(await tryResumePendingConfig()).toBe(false);
+    // Дефолт не подставляется: реальный config остаётся нетронутым.
+    expect(fake.data.get(CONFIG_KEY)).toEqual(current);
+    expect(fake.data.has(PENDING_CONFIG_KEY)).toBe(false);
+  });
+
+  it('черновик с sessionResetMinutes восстанавливается вместе со значением поля', async () => {
+    const draft = draftWithSite();
+    draft.sessionResetMinutes = 0;
+    const fake = installFakeChrome({ [PENDING_CONFIG_KEY]: draft });
+
+    expect(isResumablePendingConfig(draft)).toBe(true);
+    expect(await tryResumePendingConfig()).toBe(true);
+    expect(
+      (fake.data.get(CONFIG_KEY) as { sessionResetMinutes?: number })?.sessionResetMinutes,
+    ).toBe(0);
+    expect(fake.data.has(PENDING_CONFIG_KEY)).toBe(false);
+  });
 });

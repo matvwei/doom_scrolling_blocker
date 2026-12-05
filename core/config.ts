@@ -34,6 +34,8 @@ export interface ExtensionConfig {
   youtubeScope: YouTubeScope;
   /** Скрывать элементы Shorts в интерфейсе YouTube (пока только хранится в конфиге). */
   hideShorts: boolean;
+  /** Минуты без активности, после которых сессия сбрасывается; 0 — не сбрасывать до полуночи. */
+  sessionResetMinutes: number;
   services: Record<ServiceId, ServiceConfig>;
   customSites: CustomSiteConfig[];
 }
@@ -50,9 +52,15 @@ export const LIMITS = {
   sessionMax: 720,
   dailyMin: 0,
   dailyMax: 1440,
+  /** Минуты бездействия до сброса сессии: 0 — не сбрасывать до локальной полуночи. */
+  sessionResetMin: 0,
+  sessionResetMax: 720,
   messageMaxLength: 500,
   siteNameMaxLength: 100,
 } as const;
+
+/** Сброс сессии по умолчанию: 10 минут бездействия — прежнее жёстко зашитое поведение. */
+export const DEFAULT_SESSION_RESET_MINUTES = 10;
 
 export function getDefaultServiceConfig(language: Language = DEFAULT_LANGUAGE): ServiceConfig {
   return {
@@ -71,6 +79,7 @@ export function getDefaultConfig(language: Language = DEFAULT_LANGUAGE): Extensi
     language,
     youtubeScope: 'shorts',
     hideShorts: true,
+    sessionResetMinutes: DEFAULT_SESSION_RESET_MINUTES,
     services: {
       youtube: getDefaultServiceConfig(language),
       instagram: getDefaultServiceConfig(language),
@@ -93,6 +102,8 @@ export type ServiceConfigErrors = Partial<Record<keyof ServiceConfig, string>>;
 export type CustomSiteErrors = ServiceConfigErrors & { name?: string; url?: string };
 
 export interface ConfigErrors {
+  /** Глобальная настройка сброса сессии — не привязана к отдельной цели. */
+  sessionResetMinutes?: string;
   services?: Partial<Record<ServiceId, ServiceConfigErrors>>;
   customSites?: Record<string, CustomSiteErrors>;
 }
@@ -189,6 +200,7 @@ export function validateCustomSite(
 }
 
 export function hasErrors(errors: ConfigErrors): boolean {
+  if (errors.sessionResetMinutes) return true;
   const serviceErrors = Object.values(errors.services ?? {}).some(
     (serviceErrors) => Object.keys(serviceErrors ?? {}).length > 0,
   );
@@ -201,6 +213,18 @@ export function hasErrors(errors: ConfigErrors): boolean {
 export function validateConfig(config: ExtensionConfig): ConfigErrors | null {
   const errors: ConfigErrors = {};
   const isTracked = makeIsTracked(config);
+
+  if (
+    !Number.isFinite(config.sessionResetMinutes) ||
+    !Number.isInteger(config.sessionResetMinutes) ||
+    config.sessionResetMinutes < LIMITS.sessionResetMin ||
+    config.sessionResetMinutes > LIMITS.sessionResetMax
+  ) {
+    errors.sessionResetMinutes = translate(config.language, 'sessionResetError', {
+      min: LIMITS.sessionResetMin,
+      max: LIMITS.sessionResetMax,
+    });
+  }
 
   const services: Partial<Record<ServiceId, ServiceConfigErrors>> = {};
   for (const id of SERVICE_IDS) {
@@ -339,6 +363,11 @@ export function normalizeConfig(raw: unknown): ExtensionConfig {
     language,
     youtubeScope: rawConfig.youtubeScope === 'all' ? 'all' : 'shorts',
     hideShorts: coerceBoolean(rawConfig.hideShorts, defaults.hideShorts),
+    sessionResetMinutes: clamp(
+      coerceInteger(rawConfig.sessionResetMinutes, defaults.sessionResetMinutes),
+      LIMITS.sessionResetMin,
+      LIMITS.sessionResetMax,
+    ),
     services,
     customSites: normalizeCustomSites(rawConfig.customSites, language),
   };

@@ -5,6 +5,7 @@ import {
   rehydrateServiceState,
   remainingTime,
   SESSION_RESET_AFTER_MS,
+  sessionResetThresholdMs,
   tickServiceState,
   type ServiceState,
 } from '../core/limits';
@@ -155,6 +156,68 @@ describe('сброс сессии после 10 минут неактивнос�
     const state = rehydrateServiceState({ sessionSeconds: 500, dailySeconds: 500 }, T0);
     expect(state.sessionSeconds).toBe(0);
     expect(state.dailySeconds).toBe(500);
+  });
+});
+
+describe('sessionResetThresholdMs', () => {
+  it('0 минут → 0 мс (сброс по бездействию отключён)', () => {
+    expect(sessionResetThresholdMs(0)).toBe(0);
+  });
+
+  it('undefined и NaN → дефолтные 10 минут', () => {
+    expect(sessionResetThresholdMs(undefined)).toBe(600_000);
+    expect(sessionResetThresholdMs(null)).toBe(600_000);
+    expect(sessionResetThresholdMs(Number.NaN)).toBe(600_000);
+  });
+
+  it('5 минут → 300000 мс', () => {
+    expect(sessionResetThresholdMs(5)).toBe(300_000);
+  });
+});
+
+describe('настраиваемый порог сброса сессии', () => {
+  it('порог 1 минута: 2 минуты бездействия сбрасывают сессию', () => {
+    const state = stateAt({ sessionSeconds: 120, dailySeconds: 120, lastTrackedAt: T0 - 2 * MIN });
+    const restored = rehydrateServiceState(state, T0, sessionResetThresholdMs(1));
+    expect(restored.sessionSeconds).toBe(0);
+    expect(restored.dailySeconds).toBe(120);
+  });
+
+  it('порог 1 минута: 30 секунд бездействия сессию не сбрасывают', () => {
+    const state = stateAt({ sessionSeconds: 120, dailySeconds: 120, lastTrackedAt: T0 - 30_000 });
+    const restored = rehydrateServiceState(state, T0, sessionResetThresholdMs(1));
+    expect(restored.sessionSeconds).toBe(120);
+  });
+
+  it('порог 0: сутки бездействия не обнуляют сессию', () => {
+    const state = stateAt({ sessionSeconds: 300, dailySeconds: 300, lastTrackedAt: T0 - 23 * 3600_000 });
+    const restored = rehydrateServiceState(state, T0, sessionResetThresholdMs(0));
+    expect(restored.sessionSeconds).toBe(300);
+    expect(restored.dailySeconds).toBe(300);
+  });
+
+  it('порог 0: смена дня по-прежнему обнуляет дневной счётчик', () => {
+    const today = new Date('2025-11-10T23:59:00').getTime();
+    const afterMidnight = new Date('2025-11-11T00:01:00').getTime();
+    const state = stateAt(
+      { sessionSeconds: 300, dailySeconds: 2000, dayKey: localDayKey(today), lastTrackedAt: today },
+      today,
+    );
+    const restored = rehydrateServiceState(state, afterMidnight, sessionResetThresholdMs(0));
+    expect(restored.dailySeconds).toBe(0);
+    expect(restored.sessionSeconds).toBe(0);
+  });
+
+  it('tickServiceState принимает настраиваемый порог', () => {
+    const state = stateAt({ sessionSeconds: 600, dailySeconds: 600, lastTrackedAt: T0 - 2 * MIN });
+    const result = tickServiceState(
+      state,
+      LIMITS,
+      { activeSeconds: 0, anyTabOpen: true },
+      T0,
+      sessionResetThresholdMs(1),
+    );
+    expect(result.state.sessionSeconds).toBe(0);
   });
 });
 

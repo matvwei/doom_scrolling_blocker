@@ -17,7 +17,7 @@ There is no custom backend: configuration and statistics are stored in `chrome.s
 - **Version and updates** — the popup shows the current manifest version, requests a browser update through `chrome.runtime.requestUpdateCheck()`, and compares the version with the latest published GitHub Release. If no GitHub Release exists yet (the latest-release API returns 404), the GitHub check is simply unavailable; this does not affect the browser's independent update check or other features. If the browser cannot install an available update automatically, an **Update extension** button links to the published release. Each push to `main` publishes a GitHub Release automatically only after the complete CI suite passes. The release is tagged `v<package.json version>` and uses GitHub-generated release notes; pull requests never publish. CI requires a stable SemVer version, a matching `CHANGELOG.md` heading, and a tag not already present remotely; a missing bump therefore fails rather than reusing a tag. The release job alone has `contents: write` via `GITHUB_TOKEN`. Each meaningful change needs a version bump and changelog entry. A push is now a public release action, so obtain explicit approval before pushing. GitHub Releases provide separate versioned Chrome and Edge ZIP archives containing only the built extension files. A ZIP is not directly installable as an unpacked extension: extract it, then use **Load unpacked** and select the extracted `chrome-mv3` or `edge-mv3` directory containing `manifest.json`. One-click installation requires publishing through the Chrome Web Store or Microsoft Edge Add-ons; these release ZIPs are for manual/developer-mode installation and are not represented as store-ready submission packages.
 - **Immediate limits** — 0 minutes means “block immediately”: the action runs when a tracked page first opens.
 - Only active time is counted: the tab is active, its window is focused, and the document is visible.
-- Two independent limits per target: session (reset after 10 minutes of inactivity) and day (reset at local midnight).
+- Two independent limits per target: session (reset after the configured inactivity period, 10 minutes by default; `0` keeps the session counter until local midnight) and day (reset at local midnight).
 - Actions: `warning` (a blocking overlay with your message and a short sound), `redirect`, and `close`. The sound plays once per new overlay, not on repeated updates.
 - While the limit is exhausted, every target tab is blocked, including new tabs and SPA navigation. After a full page reload, the overlay appears again. It is hidden when leaving tracked pages, raising a limit, disabling a target, or deleting a site; counters are preserved.
 - Removing or modifying the overlay through the DOM is detected: it is restored and asks for confirmation without lifting the restriction.
@@ -93,7 +93,7 @@ The normal path to `main` is: run local checks → open a pull request → wait 
 ## Tests
 
 ```bash
-npm test             # Unit tests: Vitest + React Testing Library (197 tests)
+npm test             # Unit tests: Vitest + React Testing Library (272 tests)
 npm run compile      # Type checking without emitting files (tsc --noEmit)
 npm run build        # Production build must pass
 npm run build:edge   # Edge build

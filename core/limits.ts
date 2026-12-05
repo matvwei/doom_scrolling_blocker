@@ -4,8 +4,22 @@ import { localDayKey } from './time';
 
 export type LimitReason = 'session' | 'daily';
 
-/** Сессия сбрасывается после 10 минут вне отслеживаемых страниц или неактивности. */
+/** Порог сброса сессии по умолчанию: 10 минут без засчитанной активности. */
 export const SESSION_RESET_AFTER_MS = 10 * 60 * 1000;
+
+/**
+ * Переводит глобальную настройку `sessionResetMinutes` в миллисекунды порога.
+ * 0 означает «не сбрасывать сессию по бездействию» — счётчик живёт до
+ * локальной полуночи, поэтому такой порог кодируется как 0 мс.
+ */
+export function sessionResetThresholdMs(sessionResetMinutes: number | null | undefined): number {
+  if (typeof sessionResetMinutes !== 'number' || !Number.isFinite(sessionResetMinutes)) {
+    return SESSION_RESET_AFTER_MS;
+  }
+  const minutes = Math.floor(sessionResetMinutes);
+  if (minutes <= 0) return 0;
+  return minutes * 60 * 1000;
+}
 
 export interface ServiceState {
   /** Накопленное время текущей сессии, секунды. */
@@ -53,12 +67,14 @@ function clampSeconds(value: unknown): number {
 
 /**
  * Восстанавливает состояние из хранилища и приводит его в актуальное:
- * сбрасывает дневной счётчик в локальную полночь и сессию после 10 минут
- * без отслеживаемой активности. Чистая функция — легко тестируется.
+ * сбрасывает дневной счётчик в локальную полночь и сессию после `resetAfterMs`
+ * бездействия (0 — не сбрасывать по бездействию). Чистая функция — легко
+ * тестируется.
  */
 export function rehydrateServiceState(
   saved: Partial<ServiceState> | null | undefined,
   now: Date | number,
+  resetAfterMs: number = SESSION_RESET_AFTER_MS,
 ): ServiceState {
   const timestamp = typeof now === 'number' ? now : now.getTime();
   const today = localDayKey(now);
@@ -86,8 +102,12 @@ export function rehydrateServiceState(
     return state;
   }
 
-  // 10+ минут без засчитанной активности — сессия начинается заново.
-  if (state.lastTrackedAt === null || timestamp - state.lastTrackedAt > SESSION_RESET_AFTER_MS) {
+  // Порог бездействия истёк — сессия начинается заново. Порог 0 отключает
+  // сброс по бездействию: сессия живёт до локальной полуночи.
+  const inactivityExpired =
+    resetAfterMs > 0 &&
+    (state.lastTrackedAt === null || timestamp - state.lastTrackedAt > resetAfterMs);
+  if (inactivityExpired) {
     state.sessionSeconds = 0;
     // Лимит по новой сессии уже не превышен — снимаем блокировку,
     // дневной лимит проверится заново на следующем тике.
@@ -125,8 +145,9 @@ export function tickServiceState(
   config: Pick<ServiceConfig, 'sessionLimitMinutes' | 'dailyLimitMinutes' | 'enabled'>,
   input: TickInput,
   now: Date | number,
+  resetAfterMs: number = SESSION_RESET_AFTER_MS,
 ): TickResult {
-  let state = rehydrateServiceState(previous, now);
+  let state = rehydrateServiceState(previous, now, resetAfterMs);
   // «Было заблокировано» берём из состояния ДО rehydrate: сброс сессии внутри
   // rehydrate не должен маскировать активную блокировку (иначе лимит 0
   // при простое пересоздавал бы блокировку на каждом тике).
